@@ -13,8 +13,24 @@
                 uPhysical = 10.0, rhoPhysical = 1.225, nuPhysical = 1.5e-5,
                 charLengthPhys, charLengthLat, inletDir, meshType
             } = config;
+
+            const invalidScales = !Number.isFinite(uLattice) || uLattice <= 0 ||
+                !Number.isFinite(tau) || tau <= 0.5 ||
+                !Number.isFinite(uPhysical) || uPhysical <= 0 ||
+                !Number.isFinite(rhoPhysical) || rhoPhysical <= 0 ||
+                !Number.isFinite(nuPhysical) || nuPhysical <= 0;
+            if (invalidScales) {
+                return {
+                    isFullyCalibrated: false,
+                    status: 'UNAVAILABLE',
+                    reason: 'Invalid or non-positive physical scale inputs',
+                    forceScale: 0, velocityScale: 0, densityScale: 0,
+                    Re_target: 0, Re_actual: 0, rhoPhysical: 0, uPhysical: 0
+                };
+            }
             
-            if (!charLengthPhys || !charLengthLat) {
+            if (!Number.isFinite(charLengthPhys) || charLengthPhys <= 0 ||
+                !Number.isFinite(charLengthLat) || charLengthLat <= 0) {
                 return {
                     isFullyCalibrated: false,
                     status: 'MISMATCH',

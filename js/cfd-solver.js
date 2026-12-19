@@ -132,6 +132,11 @@
 
             this.stats.iteration = 0;
             this.stats.rho_prev = null;
+            this.stats.maxVel = 0;
+            this.stats.maxResidual = 0;
+            this.stats.forceX = 0;
+            this.stats.forceY = 0;
+            this.stats.forceZ = 0;
             this.stats.initialMass = this.calculateTotalMass();
             this.stats.mass = this.stats.initialMass;
             const nu = this.baseLatticeViscosity();
@@ -842,6 +847,18 @@
         resume() {}
         reset() {
             this.isInitialized = false;
+            this.stats = {
+                iteration: 0,
+                mass: 0,
+                maxVel: 0,
+                maxResidual: 0,
+                initialMass: 0,
+                forceX: 0,
+                forceY: 0,
+                forceZ: 0,
+                rho_prev: null,
+                effectiveViscosity: this.createViscosityStats(this.mode, 0.0, 0.5)
+            };
         }
 
         /** Persist the populations and mask required to resume the same LBM state. */

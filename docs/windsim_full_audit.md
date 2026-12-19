@@ -42,7 +42,7 @@ The launcher and both lab pages were simplified and made responsive. The launche
 | #108–#119 | Still open except the parts explicitly noted here. No claim is made that the CFD inlet/outlet boundary scheme, physical coefficient calibration, or full LBM conservation behavior is solved. |
 | #113 | Fixed: the NACA 0012 is kept in chord-X / thickness-Y / span-Z orientation, and the closed trailing edge uses the `-0.1036` coefficient without a duplicate trailing-edge point. |
 | #110 | Fixed the audited accounting/rescaling defect: solid cells are excluded from total mass and residual calculations, and the global population rescale was removed. This does not substitute for validating the solver's boundary conditions or long-run conservation. |
-| #117 | Partially fixed: initialization validates dimensions, mask size, `tau`, inlet speed and direction, and resets prior-density state. Broader scale derivation validation remains open. |
+| #117 | Fixed for the audited inputs: initialization and snapshot restore validate grid, mask, `tau`, inlet values and population buffers; `deriveScales()` rejects invalid or non-positive physical inputs; init/reset clear residual, velocity and force state. LES tuning-range validation remains separate. |
 | #158 | Partially fixed: the active Three.js and Lucide scripts are pinned with SRI. Other third-party references and the old Three.js release still need a coordinated upgrade/bundling review. |
 
 ### Research used
