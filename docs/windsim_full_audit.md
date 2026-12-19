@@ -2,7 +2,7 @@
 
 ## Follow-up changes (2026-12-19)
 
-The original findings below describe the audit baseline and are not all current. Follow-up tables record fixes against subsequent commits; unlisted findings remain open. This is a focused continuation, not a re-audit of all 175 findings.
+The original findings below describe the audit baseline and are not all current. Follow-up tables record fixes against subsequent commits; unlisted findings remain open. This is a focused continuation, not a re-audit of all 175 findings. After a user correction, the original designed split-panel home page and Sandbox entry presentation were restored; earlier follow-up statements that they had been removed are superseded.
 
 | Finding | Follow-up status |
 | --- | --- |
@@ -16,11 +16,12 @@ The WebGPU wording was checked against the [Three.js WebGLRenderer documentation
 
 ## Continued fixes (2026-12-19)
 
-The launcher and both lab pages were simplified and made responsive. The launcher no longer builds its oversized interactive grid or starts a continuous WebGL transition; its destinations are ordinary semantic links. The Sandbox entry overlay was removed together with its unused entry assets and broken, unregistered `grid_2d` solver. Sandbox toggle controls are native buttons with state exposed through `aria-pressed`; both lab pages now have visible keyboard focus styling and stronger secondary text contrast. Three.js add-on scripts and Lucide are version-pinned and integrity checked.
+The original split-panel launcher and designed Sandbox entry presentation are restored from the pre-simplification revision at the user's request. Both choices still route to their labs, and the Sandbox entry mounts over the running simulator. The broken, unregistered `grid_2d` solver remains removed. Sandbox toggle controls are native buttons with state exposed through `aria-pressed`; both lab pages have visible keyboard focus styling and stronger secondary text contrast. The audit's launcher and entry-overlay performance findings remain open.
 
 | Finding(s) | Continued status |
 | --- | --- |
-| #002, #013–#020, #025–#038 | Fixed or made obsolete by removing the entry overlay and rebuilding the launcher as a small, semantic page. |
+| #002, #013–#020 | Open: the original home experience has been restored; its earlier launcher performance and hierarchy findings have not been addressed. |
+| #025–#038 | Open: the Sandbox entry presentation and its supporting assets have been restored at the user's request. Their original performance and lifecycle findings remain for future work. |
 | #039–#044 | Fixed in the Sandbox physics path: corrected relative-wind Magnus direction and bounded lift, signed angle of attack, world-frame quaternion update, angular damping, and ground-contact torque integration. |
 | #045–#046 | Removed the unused `grid_2d` module that crashed during load and was not registered. |
 | #050 | Fixed for smooth spheres with the continuous Morrison drag correlation; golf-ball drag remains an illustrative roughness curve, not a calibrated object-specific correlation. |
@@ -28,7 +29,7 @@ The launcher and both lab pages were simplified and made responsive. The launche
 | #054 | Fixed: scenario application only copies known fields of matching primitive types, validates object/surface/wind keys, bounds numeric inputs, and rejects non-object JSON imports. File read errors are reported. |
 | #052 | Fixed in the Sandbox physics path: a fixed 1/600 s substep accumulator advances simulation time before each physics substep and caps catch-up work at 120 steps per frame. |
 | #053 | Partially fixed: floor friction now uses the available upward support force (including gravity-off cases), and `slide` objects use the sliding contact path. Resting yaw preservation, rotational rolling drag, and a complete contact energy model remain open. |
-| #084, #154–#155 | Fixed for the edited pages: removed the illegal transition markup with the overlay, added `:focus-visible`, and increased muted text contrast. This does not establish full WCAG conformance. |
+| #084, #154–#155 | Fixed in the edited pages: removed the illegal page-transition canvas/shader from `<head>`, added `:focus-visible`, and increased muted text contrast. This does not establish full WCAG conformance. |
 | #086 | Fixed at 390×844 in the CFD page: the sidebar remains visible, the viewport remains usable, and the document does not overflow horizontally. |
 | #087 | Partially fixed: scenario imports and merges are safer; saved scenarios already in browser storage are not fully schema-migrated or rejected at load. |
 | #088 | Fixed: generated sweep identifiers use `crypto.randomUUID()` with a timestamp/random fallback. |
@@ -53,7 +54,7 @@ The launcher and both lab pages were simplified and made responsive. The launche
 - For the airfoil geometry, the [AIAA CFD Drag Prediction Workshop NACA 0012 reference](https://pmc.ncbi.nlm.nih.gov/articles/PMC6907020/) documents the closed trailing-edge convention used to avoid a finite gap at the trailing edge.
 - Accessibility changes were checked against [WCAG 2.2 Success Criterion 1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum), which sets 4.5:1 for normal text and 3:1 for large text. Token adjustments alone do not prove that every rendered text/background pair conforms.
 
-**Verification (continued fixes):** JavaScript parse checks were run on changed scripts. Browser checks confirmed the launcher links, Sandbox toggle state, Kinematic solver selection, and usable 390×844 layouts for both labs. CFD browser checks confirmed semantic landmarks and heading levels, no unnamed inputs, working keyboard activation for mesh and accordion controls, accurate pressed/expanded state, and no console errors. These checks do not validate long-run CFD numerical accuracy, all saved/imported data cases, or full assistive-technology conformance.
+**Verification (continued fixes):** JavaScript parse checks were run on changed scripts. Browser checks confirmed the restored home screen and both lab links, and the Sandbox entry screen mounted over the lab after restoring its React import map. Earlier checks confirmed Sandbox toggle state, Kinematic solver selection, and usable 390×844 layouts for both labs. CFD checks confirmed semantic landmarks and heading levels, named inputs, keyboard activation for mesh and accordion controls, and accurate pressed/expanded state. These checks do not validate long-run CFD numerical accuracy, all saved/imported data cases, or full assistive-technology conformance.
 
 **Repository:** [Windsim](file:///C:/Users/Admin/Desktop/Windsim) (follow-up based on `main` after `e0a3660`)
 **Scope Audited:** 100% line-by-line review of all **28 source files (~15,759 LOC)** + live Playwright runtime, console, network, interactive workflow, and multi-viewport inspection (`1440×900`, `768×1024`, `390×844`) across [index.html](file:///C:/Users/Admin/Desktop/Windsim/index.html), [sandbox.html](file:///C:/Users/Admin/Desktop/Windsim/sandbox.html), and [cfd.html](file:///C:/Users/Admin/Desktop/Windsim/cfd.html) + Modern Web Guidance automated legacy scan + Node validation script execution.
