@@ -204,7 +204,7 @@
       if (!experiment.rows.length) return null;
       const field = sweepField(experiment.variable);
       const scenario = experiment.baseScenario ? deepClone(experiment.baseScenario) : app.solver.defaultScenarioSnapshot(app);
-      const solverKey = scenario.solverKey || app.solver.key;
+      const solverKey = scenario.solver || scenario.solverKey || app.solver.key;
       const solver = S.getSolver(solverKey);
       const profile = solver.getProfile ? solver.getProfile() : null;
       return {
@@ -215,9 +215,9 @@
         solverLabel: profile && profile.label ? profile.label : solver.key,
         solverClassification: profile && profile.classification ? profile.classification : 'unknown',
         testMode: 'mounted',
-        objectKey: experiment.objectKey || scenario.objKey || app.cfg.objKey,
+        objectKey: experiment.objectKey || scenario.obj || scenario.objKey || app.cfg.objKey,
         objectLabel: experiment.objectLabel || currentDef().label,
-        surfaceKey: experiment.surfaceKey || scenario.surfKey || app.cfg.surfKey,
+        surfaceKey: experiment.surfaceKey || scenario.surf || scenario.surfKey || app.cfg.surfKey,
         windMode: experiment.windMode || (scenario.wind && scenario.wind.mode) || app.cfg.wind.mode,
         sweep: {
           variable: experiment.variable,
@@ -302,6 +302,10 @@
       return Number.isFinite(value) ? ((value >= 0 ? '+' : '') + value.toFixed(digits) + (suffix || '')) : 'n/a';
     }
 
+    function finiteDifference(a, b) {
+      return Number.isFinite(a) && Number.isFinite(b) ? a - b : null;
+    }
+
     function exactSweepAlignment(currentRun, savedRun) {
       if (!currentRun || !savedRun) return false;
       if (currentRun.sweep.variable !== savedRun.sweep.variable || currentRun.sweep.unit !== savedRun.sweep.unit) return false;
@@ -323,10 +327,10 @@
         'Current mode: ' + currentRun.windMode + ' | Saved mode: ' + savedRun.windMode,
         'Current sweep: ' + currentRun.sweep.label + ' ' + formatMetric(currentRun.sweep.start, 2, ' ' + currentRun.sweep.unit) + ' to ' + formatMetric(currentRun.sweep.end, 2, ' ' + currentRun.sweep.unit) + ' | rows ' + currentRun.rows.length,
         'Saved sweep: ' + savedRun.sweep.label + ' ' + formatMetric(savedRun.sweep.start, 2, ' ' + savedRun.sweep.unit) + ' to ' + formatMetric(savedRun.sweep.end, 2, ' ' + savedRun.sweep.unit) + ' | rows ' + savedRun.rows.length,
-        'Peak drag delta: ' + formatDelta((currentSummary && savedSummary) ? currentSummary.peakDrag - savedSummary.peakDrag : null, 3, ' N'),
-        'Mean drag delta: ' + formatDelta((currentSummary && savedSummary) ? currentSummary.meanDrag - savedSummary.meanDrag : null, 3, ' N'),
-        'Peak lift delta: ' + formatDelta((currentSummary && savedSummary) ? currentSummary.peakLift - savedSummary.peakLift : null, 3, ' N'),
-        'Mean Cd delta: ' + formatDelta((currentSummary && savedSummary) ? currentSummary.meanCd - savedSummary.meanCd : null, 3, '')
+        'Peak drag delta: ' + formatDelta(finiteDifference(currentSummary && currentSummary.peakDrag, savedSummary && savedSummary.peakDrag), 3, ' N'),
+        'Mean drag delta: ' + formatDelta(finiteDifference(currentSummary && currentSummary.meanDrag, savedSummary && savedSummary.meanDrag), 3, ' N'),
+        'Peak lift delta: ' + formatDelta(finiteDifference(currentSummary && currentSummary.peakLift, savedSummary && savedSummary.peakLift), 3, ' N'),
+        'Mean Cd delta: ' + formatDelta(finiteDifference(currentSummary && currentSummary.meanCd, savedSummary && savedSummary.meanCd), 3, '')
       ];
 
       if (!exact) {
@@ -345,13 +349,9 @@
         const savedRow = savedRun.rows[index];
         lines.push(
           row.sweep_value.toFixed(2) + ' ' + currentRun.sweep.unit +
-          ' | dDrag ' + formatDelta(row.drag_N - savedRow.drag_N, 3, ' N') +
-          ' | dLift ' + formatDelta(row.lift_N - savedRow.lift_N, 3, ' N') +
-          ' | dCd ' + formatDelta(
-            Number.isFinite(row.cd_current) && Number.isFinite(savedRow.cd_current) ? row.cd_current - savedRow.cd_current : null,
-            3,
-            ''
-          )
+          ' | dDrag ' + formatDelta(finiteDifference(row.drag_N, savedRow.drag_N), 3, ' N') +
+          ' | dLift ' + formatDelta(finiteDifference(row.lift_N, savedRow.lift_N), 3, ' N') +
+          ' | dCd ' + formatDelta(finiteDifference(row.cd_current, savedRow.cd_current), 3, '')
         );
       });
 
@@ -365,6 +365,10 @@
 
     function runMountedSweep(options) {
       const experiment = app.state.experiment;
+      if (!app.solver || typeof app.solver.sampleMountedLoads !== 'function') {
+        window.alert('The active solver does not support mounted-load sweeps.');
+        return false;
+      }
       const variable = options && sweepFields[options.variable] ? options.variable : app.state.experiment.variable;
       const field = sweepField(variable);
       const start = Number.isFinite(options && options.start) ? options.start : app.state.experiment.start;
@@ -444,8 +448,14 @@
     function useSavedSweep(runId) {
       const run = findSavedSweep(runId);
       if (!run) return;
+      if (!run.sweep || !sweepFields[run.sweep.variable] || !Array.isArray(run.rows)) {
+        window.alert('This saved sweep is incomplete and cannot be loaded.');
+        return;
+      }
+      const wasPaused = app.state.paused;
       const scenario = run.baseScenario || app.solver.defaultScenarioSnapshot(app);
       applyScenario(scenario);
+      app.state.paused = wasPaused;
       app.state.experiment.variable = run.sweep.variable;
       app.state.experiment.start = run.sweep.start;
       app.state.experiment.end = run.sweep.end;

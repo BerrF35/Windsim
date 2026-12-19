@@ -242,8 +242,15 @@
       const raw = localStorage.getItem(D.EXPERIMENT_STORAGE_KEY);
       const parsed = raw ? JSON.parse(raw) : [];
       if (!Array.isArray(parsed)) return [];
+      const variables = new Set(['wind_speed', 'wind_heading', 'wind_elevation', 'altitude', 'mode_strength']);
       return parsed.filter(function (entry) {
-        return entry && typeof entry.id === 'string' && typeof entry.name === 'string' && Array.isArray(entry.rows);
+        return entry && typeof entry.id === 'string' && entry.id && typeof entry.name === 'string' &&
+          entry.name && entry.baseScenario && typeof entry.baseScenario === 'object' && !Array.isArray(entry.baseScenario) &&
+          entry.sweep && variables.has(entry.sweep.variable) && Number.isFinite(entry.sweep.start) &&
+          Number.isFinite(entry.sweep.end) && Number.isInteger(entry.sweep.steps) && entry.sweep.steps >= 1 && entry.sweep.steps <= 41 &&
+          Array.isArray(entry.rows) && entry.rows.every(function (row) {
+            return row && typeof row === 'object' && Number.isFinite(row.sweep_value);
+          });
       });
     } catch (err) {
       return [];
@@ -1103,7 +1110,10 @@
     $('runValidationBtn').addEventListener('click', function () {
       const caseId = $('validationSelect').value;
       if (!caseId) return;
-      app.startValidation(caseId);
+      if (!app.startValidation(caseId)) {
+        $('validationReport').textContent = 'Validation is not available for the active solver.';
+        return;
+      }
       $('validationReport').textContent = 'Validation running...';
     });
 

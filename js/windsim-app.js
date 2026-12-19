@@ -427,13 +427,14 @@
   }
 
   function startValidation(caseId) {
-    if (!app.solver.startValidation(app, caseId)) return;
+    if (!app.solver || typeof app.solver.startValidation !== 'function' || !app.solver.startValidation(app, caseId)) return false;
     app.markExperimentDirty();
     UI.syncScenarioControls(app);
     UI.updateStaticPanels(app);
     UI.updateDynamicPanels(app);
     UI.syncStatus(app);
     UI.syncValidationUi(app, displayTime());
+    return true;
   }
 
   
@@ -559,9 +560,12 @@
       app.render.mainResizeObserver.observe(app.render.mainEl);
     }
     document.addEventListener('keydown', function (event) {
-      var tag = event.target && event.target.tagName;
-      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      var target = event.target;
+      var tag = target && target.tagName;
+      if (event.ctrlKey || event.metaKey || event.altKey ||
+          (target && (target.isContentEditable || /^(INPUT|SELECT|TEXTAREA|BUTTON|A|SUMMARY)$/.test(tag) || target.closest('[role="button"]')))) return;
       if (event.code === 'Space') {
+        if (event.repeat) return;
         event.preventDefault();
         togglePause();
         return;
@@ -591,6 +595,7 @@
     document.addEventListener('keyup', function (event) {
       app.render.keysDown.delete(event.code);
     });
+    window.addEventListener('blur', function () { app.render.keysDown.clear(); });
   }
 
   

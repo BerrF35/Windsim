@@ -732,20 +732,18 @@ function initSolver() {
 
         for (var i = 0; i <= 30; i++) {
             var t = i / 30; var x = 2 * t;
-            var yt = 0.12 / 0.2 * 2 * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t**2 + 0.2843 * t**3 - 0.1015 * t**4);
+            var yt = 0.12 / 0.2 * 2 * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t**2 + 0.2843 * t**3 - 0.1036 * t**4);
             if (i === 0) shape.moveTo(x - 1, yt); else shape.lineTo(x - 1, yt);
         }
-        // Explicitly close trailing edge to zero thickness for manifold voxelization
-        shape.lineTo(1.0, 0.0); 
 
-        for (var i = 30; i >= 0; i--) {
+        for (var i = 29; i >= 0; i--) {
             var t = i / 30; var x = 2 * t;
-            var yt = 0.12 / 0.2 * 2 * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t**2 + 0.2843 * t**3 - 0.1015 * t**4);
+            var yt = 0.12 / 0.2 * 2 * (0.2969 * Math.sqrt(t) - 0.126 * t - 0.3516 * t**2 + 0.2843 * t**3 - 0.1036 * t**4);
             shape.lineTo(x - 1, -yt);
         }
         shape.closePath(); 
         var geo = new THREE.ExtrudeGeometry(shape, { depth: 1, bevelEnabled: false });
-        geo.center(); geo.rotateX(Math.PI/2); return geo;
+        geo.center(); return geo;
     }, meta: 'chord=2.0' }
   };
 

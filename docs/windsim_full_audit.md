@@ -32,9 +32,15 @@ The launcher and both lab pages were simplified and made responsive. The launche
 | #086 | Fixed at 390×844 in the CFD page: the sidebar remains visible, the viewport remains usable, and the document does not overflow horizontally. |
 | #087 | Partially fixed: scenario imports and merges are safer; saved scenarios already in browser storage are not fully schema-migrated or rejected at load. |
 | #088 | Fixed: generated sweep identifiers use `crypto.randomUUID()` with a timestamp/random fallback. |
+| #089 | Fixed: global shortcuts now ignore focused controls and modifier-key combinations, repeated Space is ignored, and held movement keys clear on window blur. |
+| #090 | Fixed: mounted sweeps and validation check optional solver methods before calling them; unsupported validation shows an explanation. |
+| #091 | Fixed: summary and point deltas require finite values on both sides, so missing measurements display `n/a`. |
+| #092 | Fixed: historical sweep metadata reads `solver`, `obj`, and `surf`, matching the saved scenario schema. |
+| #100 | Fixed: saved sweeps are filtered for a valid schema, incomplete runs are rejected, and loading a sweep preserves the current paused state. |
 | #156–#157 | Fixed on the CFD page: mesh choices, accordion headers, and the mesh upload control support Enter/Space with exposed pressed/expanded state; form controls now receive accessible names from their visible control captions. |
 | #159 | Fixed on the CFD page with header, navigation, sidebar, main, and footer landmarks, one page-level heading, and section headings. |
 | #108–#119 | Still open except the parts explicitly noted here. No claim is made that the CFD inlet/outlet boundary scheme, physical coefficient calibration, or full LBM conservation behavior is solved. |
+| #113 | Fixed: the NACA 0012 is kept in chord-X / thickness-Y / span-Z orientation, and the closed trailing edge uses the `-0.1036` coefficient without a duplicate trailing-edge point. |
 | #110 | Fixed the audited accounting/rescaling defect: solid cells are excluded from total mass and residual calculations, and the global population rescale was removed. This does not substitute for validating the solver's boundary conditions or long-run conservation. |
 | #117 | Partially fixed: initialization validates dimensions, mask size, `tau`, inlet speed and direction, and resets prior-density state. Broader scale derivation validation remains open. |
 | #158 | Partially fixed: the active Three.js and Lucide scripts are pinned with SRI. Other third-party references and the old Three.js release still need a coordinated upgrade/bundling review. |
@@ -43,6 +49,7 @@ The launcher and both lab pages were simplified and made responsive. The launche
 
 - The smooth-sphere drag change follows the Morrison (2013) correlation reproduced in [Michigan Tech's sphere-flow course handout](https://pages.mtu.edu/~fmorriso/cm310/2020Exam4Handout.pdf#page=10). This supports continuity across the Reynolds-number regimes in the implemented smooth-sphere curve; it does not model each sports ball's surface roughness.
 - For the unresolved CFD boundary work, the peer-reviewed [LBM inlet/outlet boundary-condition study](https://pmc.ncbi.nlm.nih.gov/articles/PMC7605305/) describes Zou–He nonequilibrium bounce-back and the D3Q19 extension. The present changes do not implement that boundary scheme, so finding #109 remains open.
+- For the airfoil geometry, the [AIAA CFD Drag Prediction Workshop NACA 0012 reference](https://pmc.ncbi.nlm.nih.gov/articles/PMC6907020/) documents the closed trailing-edge convention used to avoid a finite gap at the trailing edge.
 - Accessibility changes were checked against [WCAG 2.2 Success Criterion 1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum), which sets 4.5:1 for normal text and 3:1 for large text. Token adjustments alone do not prove that every rendered text/background pair conforms.
 
 **Verification (continued fixes):** JavaScript parse checks were run on changed scripts. Browser checks confirmed the launcher links, Sandbox toggle state, Kinematic solver selection, and usable 390×844 layouts for both labs. CFD browser checks confirmed semantic landmarks and heading levels, no unnamed inputs, working keyboard activation for mesh and accordion controls, accurate pressed/expanded state, and no console errors. These checks do not validate long-run CFD numerical accuracy, all saved/imported data cases, or full assistive-technology conformance.
