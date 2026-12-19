@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>WindSim - CFD Laboratory</title>
-  <meta name="description" content="WindSim CFD Laboratory Phase D with deterministic CPU LBM, geometry voxelization, regime advice, calibration gating, and WebGPU-backed visualization where available." />
+  <meta name="description" content="WindSim CFD Laboratory with a CPU-based D3Q19 LBM solver, geometry voxelization, regime advice, calibration gating, and a WebGL visualization viewport." />
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%2322cded' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M2 12h4l2-2 4 4 4-4 2 2h4'/></svg>" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -128,10 +128,12 @@
     <button id="btn-home" class="cfd-tb-btn cfd-home-btn" title="Return to landing page">
       <span class="ico"><i data-lucide="arrow-left" width="16" height="16"></i></span>
     </button>
-    <a href="index.html" class="cfd-brand" onclick="return false;">
+    <a href="index.html" class="cfd-brand">
       <span class="cfd-brand-logo">WINDSIM</span>
       <span class="cfd-brand-tag">CFD Lab</span>
     </a>
+
+    <a href="sandbox.html" class="cfd-tb-btn" title="Open the aerodynamic sandbox">Sandbox</a>
 
     <div class="cfd-toolbar-sep"></div>
 
@@ -471,9 +473,9 @@
         
         <div id="gpu-error-overlay" class="cfd-gpu-error" style="display:none;">
           <div class="cfd-gpu-error-ico"><i data-lucide="triangle-alert" width="48" height="48"></i></div>
-          <div class="cfd-gpu-error-title">WebGPU Not Available</div>
-          <div class="cfd-gpu-error-body">Your browser does not support WebGPU (Visualization).</div>
-          <div class="cfd-gpu-error-hint">chrome://flags → #enable-unsafe-webgpu</div>
+          <div class="cfd-gpu-error-title">WebGL Renderer Unavailable</div>
+          <div class="cfd-gpu-error-body">This browser could not create the WebGL viewport required to display the CFD scene.</div>
+          <div class="cfd-gpu-error-hint">Check that hardware acceleration is enabled, then reload the page.</div>
         </div>
 
         
@@ -632,7 +634,7 @@
           Effective τ: <span style="color: var(--cfd-cyan);" id="r-tau-eff">--</span><br/>
           LES Clamps: <span style="color: var(--cfd-cyan);" id="r-les-clamps">0 step / 0 total</span><br/>
           Smagorinsky Cs: <span style="color: var(--cfd-cyan);" id="r-les-cs">--</span><br/>
-          Graphics: <span style="color: var(--cfd-cyan);">WebGPU (Visualization Only)</span><br/>
+          Graphics: <span style="color: var(--cfd-cyan);">WebGL viewport</span><br/>
           Geometry Path: <span style="color: var(--cfd-cyan);">CPU Voxelization</span><br/>
           Exportability: <span style="color: var(--cfd-cyan);" id="r-export">JSON Logs / Field Buffers</span>
         </div>

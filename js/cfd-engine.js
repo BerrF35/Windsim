@@ -1309,7 +1309,7 @@ function initSolver() {
 
   function formatMaybe(val, d) { return (val === null || val === undefined) ? '—' : val.toFixed(d); }
 
-  async function initWebGPU() {
+  async function initExecutionTier() {
     let cpuCores = navigator.hardwareConcurrency || 4;
     let devMem = navigator.deviceMemory || 4;
     let storageEst = { quota: 0, usage: 0 };
@@ -1323,31 +1323,22 @@ function initSolver() {
     state.hardware.rendererTier = 'detecting';
     console.log(`[CFD-DIAG] HW Profile: ${cpuCores} cores, ~${devMem}GB RAM, Storage: ${(storageEst.usage/1024/1024).toFixed(1)}MB used`);
 
-    if (!navigator.gpu) { 
-        state.executionTier = 'demo';
-        state.hardware.rendererTier = 'demo';
-        updateGPUStatus('error', 'WebGPU missing'); 
-        enforceTierLimits();
-        return false; 
-    }
     try {
-        // We no longer allocate a WebGPU device since the compute solver is removed,
-        // but we still infer tier from CPU/RAM to guide the advisor layer.
+        // The LBM solver runs on the CPU; use reported CPU and memory for workload guidance.
         if (cpuCores >= 8 && devMem >= 8) {
             state.executionTier = 'full';
         } else {
             state.executionTier = 'reduced';
         }
         
-        state.gpuReady = true;
-        state.hardware.gpuReady = true;
+        state.gpuReady = !!state.renderer;
+        state.hardware.gpuReady = false;
         state.hardware.rendererTier = state.executionTier;
-        updateGPUStatus('ready', `WebGPU visualization supported`);
+        updateGPUStatus(state.gpuReady ? 'ready' : 'error', state.gpuReady ? 'CPU LBM / WebGL viewport' : 'WebGL viewport unavailable');
     } catch (e) {
         state.executionTier = 'demo';
-        state.hardware.gpuReady = false;
         state.hardware.rendererTier = 'demo';
-        updateGPUStatus('error', 'WebGPU Check Error');
+        updateGPUStatus('error', 'Renderer capability check failed');
     }
     
     enforceTierLimits();
@@ -1496,7 +1487,7 @@ function initSolver() {
   async function boot() {
     console.log('[CFD-DIAG] Boot: Starting CFD Lab initialization...');
     initScene(); installInput(); bindUI(); installNavigationGuards();
-    await initWebGPU();
+    await initExecutionTier();
     
     // Load session metadata only — do NOT auto-run
     await loadSimulationState();

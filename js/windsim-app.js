@@ -269,10 +269,7 @@
   
   function setSolver(solverKey) {
     bindSolver(solverKey);
-    resetSimulationState();
-    if (app.ui && app.ui.refreshSolverUi) {
-      app.ui.refreshSolverUi(); // If we ever need to hide/show UI based on capabilities
-    }
+    resetObject();
   }
 
   function displayBody() {

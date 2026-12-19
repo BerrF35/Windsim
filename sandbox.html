@@ -71,6 +71,9 @@ body{
   background:rgba(90,209,255,.02);
   border-right:1px solid rgba(90,209,255,.08)
 }
+.lab-nav{display:flex;gap:8px;padding:0 14px 12px}
+.lab-nav a{color:var(--cyan);border:1px solid var(--bdr2);border-radius:6px;padding:6px 10px;text-decoration:none;font:600 12px 'Barlow',sans-serif}
+.lab-nav a:hover{background:var(--surf2)}
 #sidebar-resizer::before{
   content:'';
   position:absolute;
@@ -643,6 +646,7 @@ body.layout-dragging,body.layout-dragging *{user-select:none}
 <body>
 <div id="sidebar">
   <div class="sb-logo"><div class="logo-txt"><span class="lw">WIND</span><span class="ls">SIM</span></div><div class="logo-ver">3D AERODYNAMIC LAB . v2.6</div></div>
+  <nav class="lab-nav" aria-label="WindSim labs"><a href="index.html">Home</a><a href="cfd.html">CFD Lab</a></nav>
   <details open><summary>Wind</summary><div class="sec-body">
     <div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Speed</span><span class="ctl-val" id="vSpeed">20.0 m/s</span></div><input type="range" id="sSpeed" min="0" max="60" value="20" step="0.5"><div class="sub-lbl" id="beaufort">Gale</div></div>
     <div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Heading (0 = N)</span><span class="ctl-val" id="vAzim">90 deg</span></div><input type="range" id="sAzim" min="0" max="359" value="90"><div class="sub-lbl" id="azimLbl">90 deg E</div></div>

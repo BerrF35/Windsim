@@ -89,39 +89,37 @@
       makeConfigFromPreset: function (presetLike) { return P.makeConfigFromPreset(presetLike); },
       defaultScenarioSnapshot: function (app) {
         var s = P.defaultScenarioSnapshot(app);
-        s.solverKey = 'kinematic';
+        s.solver = 'kinematic';
         return s;
       },
       resolveObjectDef: function (objKey, cfg) { return P.resolveObjectDef(objKey, cfg); },
       supportExtentAlong: function (def, quat, axis) { return P.supportExtentAlong(def, quat, axis); },
       sampleWindAt: function (app, pos) { return new THREE.Vector3(); },
       resetSimulationState: function (app) {
-        var cfg = app.cfg;
-        var r = app.render.body;
-        r.pos.set(0, cfg.launch.h0, 0);
-        r.q.set(0, 0, 0, 1);
-        r.v.set(cfg.launch.vx, cfg.launch.vy, cfg.launch.vz);
-        r.w.set(cfg.launch.oz, cfg.launch.oy, cfg.launch.ox); // swap due to old mapping
-        r.forces.drag.set(0,0,0);
-        r.forces.magnus.set(0,0,0);
-        r.forces.net.set(0,0,0);
-        app.sim.t = 0;
-        app.sim.re = 0;
-        app.sim.cd = 0;
-        app.sim.ke = 0;
-        app.telemetry.length = 0;
+        P.resetSimulationState(app);
       },
       step: function (app, dt) {
-        var r = app.render.body;
-        if (r.pos.y > 0 || r.v.y > 0) {
-          r.v.y -= 9.81 * dt;
-          r.pos.addScaledVector(r.v, dt);
-          if (r.pos.y < 0) r.pos.y = 0;
+        var body = app.state.body;
+        var def = P.resolveObjectDef(app.cfg.objKey, app.cfg);
+        var stepDt = dt * app.cfg.simRate;
+        var gravity = app.cfg.env.grav ? -9.81 : 0;
+        body.forces.drag.set(0, 0, 0);
+        body.forces.lift.set(0, 0, 0);
+        body.forces.magnus.set(0, 0, 0);
+        body.forces.gravity.set(0, def.mass * gravity, 0);
+        body.forces.net.copy(body.forces.gravity);
+        body.acc.set(0, gravity, 0);
+        body.vel.addScaledVector(body.acc, stepDt);
+        body.pos.addScaledVector(body.vel, stepDt);
+        if (body.pos.y < body.supportY) {
+          body.pos.y = body.supportY;
+          if (app.cfg.env.bounce && body.vel.y < 0) body.vel.y = -body.vel.y * def.crO;
+          else body.vel.y = 0;
         }
-        r.forces.net.set(0, -9.81 * P.resolveObjectDef(app.cfg.objKey, app.cfg).mass, 0);
-        r.forces.drag.set(0,0,0);
-        r.forces.magnus.set(0,0,0);
-        app.sim.t += dt;
+        body.metrics.drag = 0;
+        body.metrics.lift = 0;
+        body.metrics.net = body.forces.net.length();
+        app.state.time += stepDt;
       }
     });
   }
