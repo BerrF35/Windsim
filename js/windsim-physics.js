@@ -19,8 +19,12 @@
   const tempG = new V3();
   const tempH = new V3();
   const tempI = new V3();
+  const tmpRelWind = new V3();
   const tempQuat = new Q4();
   const tempQuat2 = new Q4();
+  const FIXED_DT = 1 / (60 * D.SUB);
+  const MAX_STEPS_PER_FRAME = 120;
+  let physicsAccumulator = 0;
 
   function clamp(value, min, max) {
     return Math.min(max, Math.max(min, value));
@@ -96,15 +100,14 @@
   function objectScale(cfg) {
     const source = cfg && cfg.objectScale ? cfg.objectScale : {};
     return {
-      x: clamp(source.x || 1, 0.35, 3.5),
-      y: clamp(source.y || 1, 0.35, 3.5),
-      z: clamp(source.z || 1, 0.35, 3.5)
+      x: clamp(Number.isFinite(source.x) ? source.x : 1, 0.35, 3.5),
+      y: clamp(Number.isFinite(source.y) ? source.y : 1, 0.35, 3.5),
+      z: clamp(Number.isFinite(source.z) ? source.z : 1, 0.35, 3.5)
     };
   }
 
   function resolveObjectDef(objKey, cfg) {
-    const base = D.OBJ_DEFS[objKey];
-    if (!base) return null;
+    const base = D.OBJ_DEFS[objKey] || D.OBJ_DEFS.soccer;
     if (base.shape !== 'box' && base.shape !== 'brick') return base;
 
     const scale = objectScale(cfg);
@@ -122,9 +125,9 @@
     });
 
     return Object.assign({}, base, {
-      r: Math.max(dims[0], dims[1], dims[2]) * 0.5,
+      r: base.r * Math.max(scale.x, scale.y, scale.z),
       mass: mass,
-      area: dims[0] * dims[2],
+      area: base.area * scale.x * scale.z,
       dims: dims,
       inertia: boxInertia(dims[0], dims[1], dims[2], mass),
       aero: Object.assign({}, base.aero, {
@@ -358,19 +361,24 @@
   }
 
   function sphereCd(curve, reynolds) {
+    reynolds = Math.max(1e-6, reynolds);
     if (curve === 'golf') {
-      if (reynolds < 2e4) return 0.50;
-      if (reynolds < 5e4) return 0.50 - 0.27 * (reynolds - 2e4) / 3e4;
-      return 0.24;
+      // Golf-ball roughness delays/changes the drag crisis; this smooth
+      // interpolation is an illustrative fitted curve, not a universal ball model.
+      const crisis = 1 / (1 + Math.exp(-(Math.log10(reynolds) - Math.log10(4.0e4)) * 7));
+      return 0.50 - 0.26 * crisis;
     }
-    if (reynolds < 1) return 24 / reynolds;
-    if (reynolds < 1e3) return 24 / reynolds + 4 * Math.pow(reynolds, -0.333) + 0.4;
-    if (reynolds < 2e5) return 0.44;
-    if (reynolds < 4e5) return 0.44 - 0.34 * (reynolds - 2e5) / 2e5;
-    return Math.max(0.10, 0.10 + 0.12 * (reynolds - 4e5) / 3e5);
+    // Morrison (2013) smooth-sphere correlation: continuous across the
+    // subcritical, drag-crisis, and supercritical regimes.
+    const r5 = reynolds / 5;
+    const r263 = reynolds / 263000;
+    const r1m = reynolds / 1e6;
+    const a = Math.pow(r5, 1.52);
+    const b = Math.pow(r263, -7.94);
+    return 24 / reynolds + 2.6 * r5 / (1 + a) + 0.411 * b / (1 + Math.pow(r263, -8)) + 0.25 * r1m / (1 + r1m);
   }
 
-  function aerodynamicCoefficients(def, alpha, axial, reverse, reynolds) {
+  function aerodynamicCoefficients(def, alpha, axial, reverse, reynolds, useReynoldsDrag) {
     const sinA = Math.sin(alpha);
     const cosA = Math.cos(alpha);
     let Cd = def.Cd0;
@@ -379,11 +387,11 @@
 
     switch (def.aero.model) {
       case 'sphere':
-        Cd = def.aero.useCurve ? sphereCd(def.aero.useCurve, reynolds) : def.Cd0;
+        Cd = useReynoldsDrag && def.aero.useCurve ? sphereCd(def.aero.useCurve, reynolds) : def.Cd0;
         break;
       case 'disc':
         Cd = clamp(0.08 + 2.72 * Math.pow(alpha + 0.0698, 2), 0.08, 1.75);
-        Cl = clamp(0.15 + 1.4 * alpha, -0.15, 1.65);
+        Cl = clamp(1.4 * alpha, -1.65, 1.65);
         Cm = clamp(0.05 + 0.36 * alpha, 0.02, 0.55);
         break;
       case 'shuttlecock':
@@ -492,7 +500,7 @@
     return result;
   }
 
-  function integrateAngular(body, torqueWorld, def, dt) {
+  function integrateAngular(body, torqueWorld, def, dt, rho, relSpeed) {
     const invQ = tempQuat.copy(body.q).invert();
     const torqueBody = tempA.copy(torqueWorld).applyQuaternion(invQ);
     const inertia = def.inertia;
@@ -506,12 +514,16 @@
     );
 
     omega.addScaledVector(omegaDot, dt);
+    const damping = 0.03 * rho * Math.max(relSpeed, 0.5) * Math.pow(def.aero.chord, 4);
+    omega.x *= Math.exp(-damping * dt / Math.max(1e-6, inertia[0]));
+    omega.y *= Math.exp(-damping * dt / Math.max(1e-6, inertia[1]));
+    omega.z *= Math.exp(-damping * dt / Math.max(1e-6, inertia[2]));
     body.omegaWorld.copy(omega).applyQuaternion(body.q);
 
     const angSpeed = body.omegaWorld.length();
     if (angSpeed > 1e-5) {
       tempQuat2.setFromAxisAngle(tempE.copy(body.omegaWorld).normalize(), angSpeed * dt);
-      body.q.multiply(tempQuat2).normalize();
+      body.q.premultiply(tempQuat2).normalize();
     }
   }
 
@@ -544,7 +556,7 @@
     const muR = surf.mu_r * ground.muR;
     const bounce = surf.cr * def.crO * ground.bounce;
     const horiz = Math.hypot(body.vel.x, body.vel.z);
-    const normalForce = def.mass * D.GRAV;
+    const normalForce = Math.max(0, -body.forces.net.y);
     const drive = Math.hypot(body.forces.net.x, body.forces.net.z);
 
     if (body.vel.y < -0.05) {
@@ -554,12 +566,12 @@
     if (app.cfg.env.bounce && body.vel.y < -0.06) body.vel.y = -body.vel.y * bounce;
     else body.vel.y = 0;
 
-    if (ground.mode === 'flat' || ground.mode === 'skid' || ground.mode === 'disc') {
+    if (ground.mode === 'flat' || ground.mode === 'skid' || ground.mode === 'disc' || ground.mode === 'slide') {
       if (horiz < 0.2 && drive < muS * normalForce * 0.95) {
         body.vel.x = 0;
         body.vel.z = 0;
       } else if (horiz > 1e-4) {
-        const dv = Math.min(muK * D.GRAV * dt, horiz);
+        const dv = Math.min(muK * normalForce / def.mass * dt, horiz);
         body.vel.x -= dv * body.vel.x / horiz;
         body.vel.z -= dv * body.vel.z / horiz;
       }
@@ -683,7 +695,7 @@
     const body = app.state.body;
     const rho = computeRho(app.cfg.altitude);
     const wind = sampleWindAt(app, body.pos);
-    const relWind = tempA.copy(wind).sub(body.vel);
+    const relWind = tmpRelWind.copy(wind).sub(body.vel);
     const relSpeed = relWind.length();
     const flowDir = relSpeed > 1e-6 ? relWind.clone().multiplyScalar(1 / relSpeed) : new V3(0, 0, 0);
     const axis = relSpeed > 1e-6 ? bodyAxisWorld(body, def.aero.refAxis).clone().normalize() : AX_Y.clone();
@@ -691,12 +703,12 @@
     const mis = alignAxis.length();
     const axial = clamp(Math.abs(axis.dot(flowDir)), 0, 1);
     const reverse = axis.dot(flowDir) < 0 ? 1 : 0;
-    const alpha = mis > 1e-6 ? Math.asin(clamp(mis, 0, 1)) : 0;
+    const alpha = Math.atan2(axis.dot(flowDir), mis);
     const liftDir = mis > 1e-6 ? tempC.copy(flowDir).cross(alignAxis.normalize()).normalize() : new V3();
     const qdyn = 0.5 * rho * relSpeed * relSpeed;
     const areaEff = projectedArea(def, body, flowDir);
     const reynolds = Math.max(0.1, rho * relSpeed * Math.max(0.02, def.aero.chord) / D.MU_AIR);
-    const coeff = aerodynamicCoefficients(def, alpha, axial, reverse, reynolds);
+    const coeff = aerodynamicCoefficients(def, alpha, axial, reverse, reynolds, app.cfg.env.reCd !== false);
 
     body.metrics.rho = rho;
     body.metrics.areaEff = areaEff;
@@ -723,14 +735,18 @@
 
       if (app.cfg.env.magnus && def.aero.spinLift > 0) {
         const spinWorld = tempD.copy(body.omegaBody).applyQuaternion(body.q);
-        body.forces.magnus.copy(spinWorld).cross(relWind).multiplyScalar(def.aero.spinLift * rho * Math.pow(def.r, 3));
+        const transverseSpin = tempF.copy(spinWorld).cross(flowDir).length();
+        const spinRatio = def.r * transverseSpin / Math.max(relSpeed, 0.5);
+        const liftCoefficient = def.aero.spinLift * spinRatio / (spinRatio + 0.1);
+        body.forces.magnus.copy(relWind).cross(spinWorld);
+        if (body.forces.magnus.lengthSq() > 1e-12) {
+          body.forces.magnus.normalize().multiplyScalar(qdyn * areaEff * liftCoefficient);
+        }
       }
 
       const cpOffset = tempE.fromArray(def.aero.cp || [0, 0, 0]).applyQuaternion(body.q);
       body.torques.aero.add(cpOffset.cross(tempF.copy(body.forces.drag).add(body.forces.lift)));
 
-      const omegaWorld = tempG.copy(body.omegaBody).applyQuaternion(body.q);
-      body.torques.aero.addScaledVector(omegaWorld, -0.03 * qdyn * def.aero.chord * def.aero.chord);
     }
 
     // Net force excludes wall impulses because chamber contact is not modeled as a continuous force field.
@@ -752,14 +768,14 @@
       body.vel.addScaledVector(body.acc, dt);
       body.pos.addScaledVector(body.vel, dt);
 
-      if (app.cfg.env.rotation) integrateAngular(body, body.torques.net, def, dt);
+      applyWallContact(app, def);
+      applyGroundContact(app, def, dt);
+      body.torques.net.copy(body.torques.aero).add(body.torques.ground);
+      if (app.cfg.env.rotation) integrateAngular(body, body.torques.net, def, dt, rho, relSpeed);
       else {
         body.omegaBody.set(0, 0, 0);
         body.omegaWorld.set(0, 0, 0);
       }
-
-      applyWallContact(app, def);
-      applyGroundContact(app, def, dt);
     }
 
     body.metrics.drag = body.forces.drag.length();
@@ -773,6 +789,7 @@
       app.state.comparisonTrail = app.state.currentTrail.slice(-app.cfg.visuals.trailMax);
     }
     app.state.time = 0;
+    physicsAccumulator = 0;
     app.state.telemetry = [];
     app.state.lastTelemetry = -1;
     app.state.impacts = [];
@@ -957,10 +974,18 @@
 
   function step(app, dt) {
     if (app.state.paused) return;
-    const simDt = dt * app.cfg.simRate;
-    app.state.time += simDt;
-    const subDt = simDt / D.SUB;
-    for (let i = 0; i < D.SUB; i += 1) aerodynamicStep(app, subDt);
+    const elapsed = clamp(Number.isFinite(dt) ? dt : 0, 0, 0.1);
+    physicsAccumulator = Math.min(
+      physicsAccumulator + elapsed * app.cfg.simRate,
+      FIXED_DT * MAX_STEPS_PER_FRAME
+    );
+    let steps = 0;
+    while (physicsAccumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+      app.state.time += FIXED_DT;
+      aerodynamicStep(app, FIXED_DT);
+      physicsAccumulator -= FIXED_DT;
+      steps += 1;
+    }
     if (mountedMode(app.cfg)) app.state.currentTrail = [];
     else {
       app.state.currentTrail.push(app.state.body.pos.clone());

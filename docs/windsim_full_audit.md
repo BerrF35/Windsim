@@ -1,8 +1,8 @@
-# WindSim — Brutal End-to-End Engineering, Physics, UX & Security Audit (175 Verified Changes)
+# WindSim — End-to-End Engineering, Physics, UX & Security Audit (175 Findings)
 
 ## Follow-up changes (2026-12-19)
 
-This follow-up rechecked the three selected findings against the repository at `b783a14` and applied the changes listed below. This is a focused follow-up, not a re-audit of all 175 findings.
+The original findings below describe the audit baseline and are not all current. Follow-up tables record fixes against subsequent commits; unlisted findings remain open. This is a focused continuation, not a re-audit of all 175 findings.
 
 | Finding | Follow-up status |
 | --- | --- |
@@ -12,9 +12,40 @@ This follow-up rechecked the three selected findings against the repository at `
 
 The WebGPU wording was checked against the [Three.js WebGLRenderer documentation](https://threejs.org/docs/pages/WebGLRenderer) and [Three.js WebGPURenderer guide](https://threejs.org/manual/pages/webgpurenderer). `cfd-engine.js` constructs `THREE.WebGLRenderer`; its LBM work is CPU JavaScript, so the interface no longer presents WebGPU as active.
 
-**Verification:** JavaScript syntax checks were run for the changed JavaScript files. No full browser or numerical regression suite was run; remaining findings in this audit are still open unless explicitly marked above.
+**Verification (first follow-up):** JavaScript syntax checks were run for the changed JavaScript files. No full browser or numerical regression suite was run; remaining findings in this audit are still open unless explicitly marked above.
 
-**Repository:** [Windsim](file:///C:/Users/Admin/Desktop/Windsim) (`main` @ `b783a14`)
+## Continued fixes (2026-12-19)
+
+The launcher and both lab pages were simplified and made responsive. The launcher no longer builds its oversized interactive grid or starts a continuous WebGL transition; its destinations are ordinary semantic links. The Sandbox entry overlay was removed together with its unused entry assets and broken, unregistered `grid_2d` solver. Sandbox toggle controls are native buttons with state exposed through `aria-pressed`; both lab pages now have visible keyboard focus styling and stronger secondary text contrast. Three.js add-on scripts and Lucide are version-pinned and integrity checked.
+
+| Finding(s) | Continued status |
+| --- | --- |
+| #002, #013–#020, #025–#038 | Fixed or made obsolete by removing the entry overlay and rebuilding the launcher as a small, semantic page. |
+| #039–#044 | Fixed in the Sandbox physics path: corrected relative-wind Magnus direction and bounded lift, signed angle of attack, world-frame quaternion update, angular damping, and ground-contact torque integration. |
+| #045–#046 | Removed the unused `grid_2d` module that crashed during load and was not registered. |
+| #050 | Fixed for smooth spheres with the continuous Morrison drag correlation; golf-ball drag remains an illustrative roughness curve, not a calibrated object-specific correlation. |
+| #051 | Fixed: disabling Reynolds drag now uses the object's constant `Cd0`. |
+| #054 | Fixed: scenario application only copies known fields of matching primitive types, validates object/surface/wind keys, bounds numeric inputs, and rejects non-object JSON imports. File read errors are reported. |
+| #052 | Fixed in the Sandbox physics path: a fixed 1/600 s substep accumulator advances simulation time before each physics substep and caps catch-up work at 120 steps per frame. |
+| #053 | Partially fixed: floor friction now uses the available upward support force (including gravity-off cases), and `slide` objects use the sliding contact path. Resting yaw preservation, rotational rolling drag, and a complete contact energy model remain open. |
+| #084, #154–#155 | Fixed for the edited pages: removed the illegal transition markup with the overlay, added `:focus-visible`, and increased muted text contrast. This does not establish full WCAG conformance. |
+| #086 | Fixed at 390×844 in the CFD page: the sidebar remains visible, the viewport remains usable, and the document does not overflow horizontally. |
+| #087 | Partially fixed: scenario imports and merges are safer; saved scenarios already in browser storage are not fully schema-migrated or rejected at load. |
+| #088 | Fixed: generated sweep identifiers use `crypto.randomUUID()` with a timestamp/random fallback. |
+| #108–#119 | Still open except the parts explicitly noted here. No claim is made that the CFD inlet/outlet boundary scheme, physical coefficient calibration, or full LBM conservation behavior is solved. |
+| #110 | Fixed the audited accounting/rescaling defect: solid cells are excluded from total mass and residual calculations, and the global population rescale was removed. This does not substitute for validating the solver's boundary conditions or long-run conservation. |
+| #117 | Partially fixed: initialization validates dimensions, mask size, `tau`, inlet speed and direction, and resets prior-density state. Broader scale derivation validation remains open. |
+| #158 | Partially fixed: the active Three.js and Lucide scripts are pinned with SRI. Other third-party references and the old Three.js release still need a coordinated upgrade/bundling review. |
+
+### Research used
+
+- The smooth-sphere drag change follows the Morrison (2013) correlation reproduced in [Michigan Tech's sphere-flow course handout](https://pages.mtu.edu/~fmorriso/cm310/2020Exam4Handout.pdf#page=10). This supports continuity across the Reynolds-number regimes in the implemented smooth-sphere curve; it does not model each sports ball's surface roughness.
+- For the unresolved CFD boundary work, the peer-reviewed [LBM inlet/outlet boundary-condition study](https://pmc.ncbi.nlm.nih.gov/articles/PMC7605305/) describes Zou–He nonequilibrium bounce-back and the D3Q19 extension. The present changes do not implement that boundary scheme, so finding #109 remains open.
+- Accessibility changes were checked against [WCAG 2.2 Success Criterion 1.4.3](https://www.w3.org/TR/WCAG22/#contrast-minimum), which sets 4.5:1 for normal text and 3:1 for large text. Token adjustments alone do not prove that every rendered text/background pair conforms.
+
+**Verification (continued fixes):** JavaScript parse checks were run on changed scripts. Browser checks confirmed the launcher links, Sandbox toggle state, Kinematic solver selection, no console errors, and usable 390×844 layouts for both labs. These checks do not validate long-run CFD numerical accuracy, all saved/imported data cases, or full assistive-technology conformance.
+
+**Repository:** [Windsim](file:///C:/Users/Admin/Desktop/Windsim) (follow-up based on `main` after `e0a3660`)
 **Scope Audited:** 100% line-by-line review of all **28 source files (~15,759 LOC)** + live Playwright runtime, console, network, interactive workflow, and multi-viewport inspection (`1440×900`, `768×1024`, `390×844`) across [index.html](file:///C:/Users/Admin/Desktop/Windsim/index.html), [sandbox.html](file:///C:/Users/Admin/Desktop/Windsim/sandbox.html), and [cfd.html](file:///C:/Users/Admin/Desktop/Windsim/cfd.html) + Modern Web Guidance automated legacy scan + Node validation script execution.
 
 ---
@@ -22,7 +53,7 @@ The WebGPU wording was checked against the [Three.js WebGLRenderer documentation
 ## Executive Verdict
 
 > [!CAUTION]
-> **Honest Assessment:** WindSim has a genuinely ambitious premise—dual-surface browser aerodynamics combining a 3D ballistic wind sandbox with a real D3Q19 Lattice Boltzmann CFD workbench—and the core D3Q19 lattice algebra (`E`, `W`, `OPP`, equilibrium, half-way bounce-back) is structurally sound. **Everything built around that core is currently held together with duct tape.** Right now the app ships with crashing solvers, inverted/broken aerodynamic equations, mathematically unreachable CFD drag coefficients (`Cd/Cl/Cs` permanently `UNAVAILABLE`), 28-second main-thread freezes, active GPU VRAM leaks, `<canvas>` tags placed illegally inside `<head>`, 12,501 DOM nodes on a 2-button launcher, 222+ unbundled CDN waterfall requests just to render a disposable splash screen, catastrophic WCAG contrast failures (`1.30:1`), zero `:focus-visible` rules across 5,335 lines of HTML/CSS, and **100% broken tablet/mobile layouts** on both lab pages.
+> **Baseline assessment (before the follow-ups above):** The original audit recorded severe solver, physics, accessibility, performance, and responsive issues. Several are now fixed or obsolete as recorded above; many CFD numerical and workflow findings remain open. The old baseline's claims and measurements below should not be read as a fresh current-state audit.
 
 ### Audit Scorecard by Domain & Severity
 
@@ -38,7 +69,7 @@ The WebGPU wording was checked against the [Three.js WebGLRenderer documentation
 | 8. CFD Lab Geometry, Post-Proc, Persistence & UI | 7 | 18 | 3 | 1 | **29** |
 | 9. Accessibility (WCAG 2.1 AA), Modern Web & Security | 5 | 8 | 2 | 0 | **15** |
 | 10. Testing, Verification & Engineering Hygiene | 1 | 2 | 4 | 0 | **7** |
-| **TOTAL VERIFIED CHANGES** | **44** | **79** | **46** | **6** | **175** |
+| **TOTAL BASELINE FINDINGS** | **44** | **79** | **46** | **6** | **175** |
 
 ---
 

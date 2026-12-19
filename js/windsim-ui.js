@@ -50,6 +50,7 @@
   function setToggle(el, on) {
     if (!el) return;
     el.classList.toggle('on', !!on);
+    if (el.tagName === 'BUTTON') el.setAttribute('aria-pressed', String(!!on));
   }
 
   function formatMass(mass) {
@@ -292,20 +293,20 @@
         '<details><summary>Chamber</summary><div class="sec-body">',
         '<div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Width</span><span class="ctl-val" id="vChamberW">240 m</span></div><input type="range" id="sChamberW" min="40" max="320" value="240" step="5"></div>',
         '<div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Depth</span><span class="ctl-val" id="vChamberD">240 m</span></div><input type="range" id="sChamberD" min="40" max="320" value="240" step="5"></div>',
-        '<div class="tgl-row">Wall Collision<div class="tgl on" id="tWallCollision"></div></div>',
+        '<div class="tgl-row">Wall Collision<button type="button" class="tgl on" id="tWallCollision" aria-label="Wall collision" aria-pressed="true"></button></div>',
         '<div class="mini-note">Chamber collisions now include side walls, corners, floor, and ceiling.</div>',
         '</div></details>',
         '<details><summary>Test Mode</summary><div class="sec-body">',
-        '<div class="tgl-row">Wind Tunnel Mount<div class="tgl" id="tMountedMode"></div></div>',
+        '<div class="tgl-row">Wind Tunnel Mount<button type="button" class="tgl" id="tMountedMode" aria-label="Wind tunnel mount" aria-pressed="false"></button></div>',
         '<div class="mini-note" id="testModeNote">Mounted mode holds the object fixed at launch height and rest attitude. Launch velocity and spin inputs are ignored while aerodynamic loads are still computed.</div>',
         '</div></details>',
         '<details><summary>Measurements</summary><div class="sec-body">',
-        '<div class="tgl-row">Force Labels<div class="tgl on" id="tForceLabels"></div></div>',
-        '<div class="tgl-row">Ruler<div class="tgl on" id="tRuler"></div></div>',
-        '<div class="tgl-row">Impact Markers<div class="tgl on" id="tImpactMarkers"></div></div>',
-        '<div class="tgl-row">Force Graph<div class="tgl on" id="tGraph"></div></div>',
-        '<div class="tgl-row">Compare Trails<div class="tgl on" id="tCompareTrail"></div></div>',
-        '<div class="tgl-row">Flow Probe Slice<div class="tgl" id="tFlowSlice"></div></div>',
+        '<div class="tgl-row">Force Labels<button type="button" class="tgl on" id="tForceLabels" aria-label="Force labels" aria-pressed="true"></button></div>',
+        '<div class="tgl-row">Ruler<button type="button" class="tgl on" id="tRuler" aria-label="Ruler" aria-pressed="true"></button></div>',
+        '<div class="tgl-row">Impact Markers<button type="button" class="tgl on" id="tImpactMarkers" aria-label="Impact markers" aria-pressed="true"></button></div>',
+        '<div class="tgl-row">Force Graph<button type="button" class="tgl on" id="tGraph" aria-label="Force graph" aria-pressed="true"></button></div>',
+        '<div class="tgl-row">Compare Trails<button type="button" class="tgl on" id="tCompareTrail" aria-label="Compare trails" aria-pressed="true"></button></div>',
+        '<div class="tgl-row">Flow Probe Slice<button type="button" class="tgl" id="tFlowSlice" aria-label="Flow probe slice" aria-pressed="false"></button></div>',
         '<div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Slice Plane</span></div><select id="flowSlicePlaneSelect"></select></div>',
         '<div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Slice Height</span><span class="ctl-val" id="vFlowSliceH">8.0 m</span></div><input type="range" id="sFlowSliceH" min="1" max="220" value="8" step="0.5"></div>',
         '<div class="ctl"><div class="ctl-row"><span class="ctl-lbl">Slice Span</span><span class="ctl-val" id="vFlowSliceSpan">36 m</span></div><input type="range" id="sFlowSliceSpan" min="12" max="120" value="36" step="2"></div>',
@@ -1088,11 +1089,13 @@
       reader.onload = function () {
         try {
           const scenario = JSON.parse(reader.result);
+          if (!scenario || typeof scenario !== 'object' || Array.isArray(scenario)) throw new Error('Scenario must be an object');
           app.applyScenario(scenario, false);
         } catch (err) {
           window.alert('Invalid scenario JSON');
         }
       };
+      reader.onerror = function () { window.alert('Could not read scenario file'); };
       reader.readAsText(file);
       event.target.value = '';
     });

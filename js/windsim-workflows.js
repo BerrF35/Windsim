@@ -41,7 +41,6 @@
     const applyScenario = options.applyScenario;
     const playbackMaxFrames = options.playbackMaxFrames || 6000;
     const syncExperimentPanel = options.syncExperimentPanel || function () {};
-    let nextSweepOrdinal = 1;
 
     function resetPlaybackState() {
       app.state.playback.frames = [];
@@ -250,8 +249,9 @@
     }
 
     function createSweepId() {
-      const id = 'sweep-' + String(nextSweepOrdinal).padStart(4, '0');
-      nextSweepOrdinal += 1;
+      const id = 'sweep-' + (window.crypto && typeof window.crypto.randomUUID === 'function'
+        ? window.crypto.randomUUID()
+        : Date.now().toString(36) + '-' + Math.random().toString(36).slice(2));
       return id;
     }
 

@@ -97,12 +97,26 @@
 
         
         init(domainSize, resolution, config, voxelMask) {
+            if (!Array.isArray(resolution) || resolution.length !== 3 ||
+                resolution.some(value => !Number.isInteger(value) || value < 2)) {
+                throw new Error('Resolution must contain three integer dimensions of at least 2');
+            }
             const [nx, ny, nz] = resolution;
+            const cellCount = nx * ny * nz;
+            if (!Number.isSafeInteger(cellCount) || cellCount <= 0 || !config ||
+                !Number.isFinite(config.tau) || config.tau < 0.501 ||
+                !Number.isFinite(config.inletSpeed) || config.inletSpeed < 0 || config.inletSpeed > 0.2 ||
+                !['+x', '-x', '+z', '-z'].includes(config.inletDir)) {
+                throw new Error('Invalid LBM configuration');
+            }
+            if (voxelMask && voxelMask.length !== cellCount) {
+                throw new Error('Obstacle mask length must match the domain resolution');
+            }
             this.res = resolution;
             this.config = { ...config }; // Store full config for calibration anchors
             this.domainSize = domainSize || [nx, ny, nz];
             this.configureMode(this.config);
-            this.mask = voxelMask;
+            this.mask = voxelMask ? (voxelMask instanceof Uint8Array ? voxelMask : new Uint8Array(voxelMask)) : null;
 
             const size = nx * ny * nz * Q;
             this.f = new Float32Array(size);
@@ -117,6 +131,7 @@
             }
 
             this.stats.iteration = 0;
+            this.stats.rho_prev = null;
             this.stats.initialMass = this.calculateTotalMass();
             this.stats.mass = this.stats.initialMass;
             const nu = this.baseLatticeViscosity();
@@ -157,7 +172,6 @@
             }
             const time = performance.now() - start;
 
-            this.normalizeMass();
             this.updateTelemetry();
 
             return {
@@ -706,34 +720,19 @@
             return out;
         }
 
-        /**
-         * Enforces strict mass conservation by scaling distribution functions.
-         */
-        normalizeMass() {
-            if (this.stats.initialMass <= 0) return;
-            const currentMass = this.calculateTotalMass();
-            if (currentMass <= 0) return;
-            
-            const drift = Math.abs(currentMass - this.stats.initialMass) / this.stats.initialMass;
-            if (drift > 1e-6) {
-                const scale = this.stats.initialMass / currentMass;
-                for (let i = 0; i < this.f.length; i++) {
-                    this.f[i] *= scale;
-                }
-                this.stats.mass = this.calculateTotalMass();
-            }
-        }
-
         updateTelemetry() {
             const [nx, ny, nz] = this.res;
             const count = nx * ny * nz;
             let totalMass = 0;
             let maxU2 = 0;
             let totalDensityDiff = 0;
+            let fluidCount = 0;
 
             const currentRho = new Float32Array(count);
 
             for (let i = 0; i < count; i++) {
+                if (this.mask && this.mask[i] > 0) continue;
+                fluidCount++;
                 const base = i * Q;
                 let rho = 0, ux = 0, uy = 0, uz = 0;
                 for (let q = 0; q < Q; q++) {
@@ -756,7 +755,7 @@
 
             this.stats.mass = totalMass;
             this.stats.maxVel = Math.sqrt(maxU2);
-            this.stats.maxResidual = totalDensityDiff / count; // MADD Formula
+            this.stats.maxResidual = fluidCount ? totalDensityDiff / fluidCount : 0; // MADD over fluid cells
             this.stats.rho_prev = currentRho;
         }
 
@@ -768,7 +767,12 @@
 
         calculateTotalMass() {
             let m = 0;
-            for (let i = 0; i < this.f.length; i++) m += this.f[i];
+            const count = this.res[0] * this.res[1] * this.res[2];
+            for (let cell = 0; cell < count; cell++) {
+                if (this.mask && this.mask[cell] > 0) continue;
+                const base = cell * Q;
+                for (let q = 0; q < Q; q++) m += this.f[base + q];
+            }
             return m; 
         }
 
@@ -781,6 +785,9 @@
                 ? WindSimCoefficients.CoefficientCalculator.calculate(rawForces, this.config)
                 : null;
 
+            const invalid = !Number.isFinite(this.stats.mass) || !Number.isFinite(this.stats.maxVel) ||
+                !Number.isFinite(this.stats.maxResidual) || !Number.isFinite(this.stats.forceX) ||
+                !Number.isFinite(this.stats.forceY) || !Number.isFinite(this.stats.forceZ);
             return {
                 iteration: this.stats.iteration,
                 massConservation: 1.0 - massDrift,
@@ -794,7 +801,7 @@
                 solverMode: this.mode,
                 effectiveViscosity: { ...this.stats.effectiveViscosity },
                 coefficients: coeffs,
-                isDiverged: isNaN(this.stats.mass) || !isFinite(this.stats.mass) || massDrift > 0.05
+                isDiverged: invalid || this.stats.maxVel > 0.25 || massDrift > 0.05
             };
         }
 
@@ -837,32 +844,54 @@
             this.isInitialized = false;
         }
 
-        /**
-         * Persistence: Serializing state
-         * We only serialize macroscopic fields to save space, then reconstruct equilibrium on reload.
-         */
+        /** Persist the populations and mask required to resume the same LBM state. */
         getStateSnapshot() {
             return {
-                res: this.res,
+                res: this.res.slice(),
+                domainSize: this.domainSize ? this.domainSize.slice() : null,
                 config: { ...this.config },
                 iteration: this.stats.iteration,
                 initialMass: this.stats.initialMass,
-                f: Array.from(this.f) 
+                f: this.f ? this.f.slice() : null,
+                mask: this.mask ? this.mask.slice() : null
             };
         }
 
         loadStateSnapshot(snapshot) {
-            this.res = snapshot.res;
-            this.config = snapshot.config || { tau: 0.8 };
-            this.domainSize = this.config.domainSize || this.res;
-            this.configureMode(this.config);
-            this.stats.iteration = snapshot.iteration;
-            this.stats.initialMass = snapshot.initialMass;
-            
-            const [nx, ny, nz] = this.res;
+            if (!snapshot || !Array.isArray(snapshot.res) || snapshot.res.length !== 3 ||
+                snapshot.res.some(value => !Number.isInteger(value) || value < 2)) {
+                throw new Error('Invalid LBM snapshot resolution');
+            }
+            const [nx, ny, nz] = snapshot.res;
             const size = nx * ny * nz * Q;
-            this.f = new Float32Array(snapshot.f);
+            if (!Number.isSafeInteger(size) || size <= 0 || !snapshot.f || snapshot.f.length !== size) {
+                throw new Error('Invalid LBM snapshot population buffer');
+            }
+            if (!snapshot.config || !Number.isFinite(snapshot.config.tau) || snapshot.config.tau < 0.501 ||
+                !Number.isFinite(snapshot.config.inletSpeed) || snapshot.config.inletSpeed < 0 || snapshot.config.inletSpeed > 0.2 ||
+                !['+x', '-x', '+z', '-z'].includes(snapshot.config.inletDir)) {
+                throw new Error('Invalid LBM snapshot configuration');
+            }
+            for (let i = 0; i < snapshot.f.length; i++) {
+                if (!Number.isFinite(snapshot.f[i])) throw new Error('Invalid LBM snapshot population value');
+            }
+            if (snapshot.mask && snapshot.mask.length !== nx * ny * nz) {
+                throw new Error('Invalid LBM snapshot obstacle mask');
+            }
+            if (snapshot.domainSize && (snapshot.domainSize.length !== 3 || snapshot.domainSize.some(value => !Number.isFinite(value) || value <= 0))) {
+                throw new Error('Invalid LBM snapshot domain size');
+            }
+            this.res = snapshot.res.slice();
+            this.config = snapshot.config && typeof snapshot.config === 'object' ? { ...snapshot.config } : { tau: 0.8 };
+            this.domainSize = snapshot.domainSize ? snapshot.domainSize.slice() : (this.config.domainSize || this.res.slice());
+            this.configureMode(this.config);
+            this.stats.iteration = Number.isInteger(snapshot.iteration) && snapshot.iteration >= 0 ? snapshot.iteration : 0;
+            this.f = snapshot.f instanceof Float32Array ? snapshot.f.slice() : new Float32Array(snapshot.f);
+            this.mask = snapshot.mask ? (snapshot.mask instanceof Uint8Array ? snapshot.mask.slice() : new Uint8Array(snapshot.mask)) : null;
             this.f_tmp = new Float32Array(size);
+            this.stats.initialMass = Number.isFinite(snapshot.initialMass) && snapshot.initialMass > 0 ? snapshot.initialMass : this.calculateTotalMass();
+            this.stats.mass = this.calculateTotalMass();
+            this.stats.rho_prev = null;
             const nu = this.baseLatticeViscosity();
             this.stats.effectiveViscosity = this.createViscosityStats(this.mode, nu, this.config.tau);
             this.stats.effectiveViscosity.smagorinskyCs = this.lesSettings.smagorinskyCs;

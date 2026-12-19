@@ -92,11 +92,6 @@
       label: 'Kinematic (No Aero)',
       classification: 'debug',
       capabilities: ['gravity', 'ground_bounce', 'parametric_wind']
-    },
-    grid_2d: {
-      label: 'CFD Eulerian Grid (2D Slice)',
-      classification: 'solver-backed',
-      capabilities: ['aero_forces', 'pressure_field', 'vorticity', 'wake_shedding']
     }
   };
 

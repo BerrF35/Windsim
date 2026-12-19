@@ -65,8 +65,23 @@
   };
 
   function normalizeScenario(source) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) {
+      throw new Error('Scenario must be a JSON object');
+    }
     var cfg = S.getSolver('sandbox').makeConfigFromPreset('baseline');
     var src = source || {};
+
+    function mergeKnown(target, incoming) {
+      if (!incoming || typeof incoming !== 'object' || Array.isArray(incoming)) return;
+      Object.keys(target).forEach(function (key) {
+        if (!Object.prototype.hasOwnProperty.call(incoming, key)) return;
+        var value = incoming[key];
+        var expected = target[key];
+        if (typeof expected === 'number' && Number.isFinite(value)) target[key] = value;
+        else if (typeof expected === 'boolean' && typeof value === 'boolean') target[key] = value;
+        else if (typeof expected === 'string' && typeof value === 'string') target[key] = value;
+      });
+    }
 
     cfg.solverKey = src.solverKey || src.solver || cfg.solverKey;
     if (src.testMode === 'mounted' || src.testMode === 'free') cfg.testMode = src.testMode;
@@ -76,12 +91,14 @@
     cfg.seed = num(src.seed, cfg.seed);
     cfg.simRate = clamp(num(src.simRate, cfg.simRate), 0.05, 3.0);
 
-    if (src.wind) Object.assign(cfg.wind, src.wind);
-    if (src.launch) Object.assign(cfg.launch, src.launch);
-    if (src.world) Object.assign(cfg.world, src.world);
-    if (src.analysis) Object.assign(cfg.analysis, src.analysis);
-    if (src.env) Object.assign(cfg.env, src.env);
-    if (src.objectScale) cfg.objectScale = deepClone(src.objectScale);
+    mergeKnown(cfg.wind, src.wind);
+    mergeKnown(cfg.launch, src.launch);
+    mergeKnown(cfg.world, src.world);
+    mergeKnown(cfg.analysis, src.analysis);
+    mergeKnown(cfg.env, src.env);
+    if (src.objectScale && typeof src.objectScale === 'object' && !Array.isArray(src.objectScale)) {
+      cfg.objectScale = { x: num(src.objectScale.x, 1), y: num(src.objectScale.y, 1), z: num(src.objectScale.z, 1) };
+    }
 
     if (src.visuals) {
       if (Number.isFinite(src.visuals.pCount)) cfg.visuals.particleCount = src.visuals.pCount;
@@ -108,13 +125,24 @@
       cfg.camera.lag = num(src.camera.lag, cfg.camera.lag);
     }
 
+    if (!Object.prototype.hasOwnProperty.call(D.WIND_MODES, cfg.wind.mode)) cfg.wind.mode = 'uniform';
+    if (!Object.prototype.hasOwnProperty.call(D.OBJ_DEFS, cfg.objKey)) cfg.objKey = 'soccer';
+    if (!Object.prototype.hasOwnProperty.call(D.SURFACES, cfg.surfKey)) cfg.surfKey = 'grass';
+    cfg.altitude = clamp(cfg.altitude, -500, 20000);
+    cfg.seed = Math.floor(clamp(cfg.seed, 0, 0x7fffffff));
+    cfg.wind.speed = clamp(cfg.wind.speed, 0, 150);
+    cfg.wind.elev = clamp(cfg.wind.elev, -90, 90);
+    cfg.wind.turb = clamp(cfg.wind.turb, 0, 100);
+    cfg.wind.gust = clamp(cfg.wind.gust, 0, 100);
+    cfg.launch.h0 = clamp(cfg.launch.h0, 0, cfg.world.ceiling);
+    ['vx', 'vy', 'vz', 'omx', 'omy', 'omz'].forEach(function (key) { cfg.launch[key] = clamp(cfg.launch[key], -2000, 2000); });
     cfg.wind.azim = P.wrap360(cfg.wind.azim);
     cfg.wind.modeStrength = clamp(cfg.wind.modeStrength, 0, 100);
     cfg.visuals.particleCount = Math.round(clamp(cfg.visuals.particleCount, 0, D.PART_MAX));
     cfg.visuals.particleSize = clamp(cfg.visuals.particleSize, 0.03, 1.0);
     cfg.visuals.trailMax = Math.round(clamp(cfg.visuals.trailMax, 20, D.TRAIL_MAX));
-    cfg.world.halfWidth = clamp(cfg.world.halfWidth, 10, 320);
-    cfg.world.halfDepth = clamp(cfg.world.halfDepth, 10, 320);
+    cfg.world.halfWidth = clamp(cfg.world.halfWidth, 4, 320);
+    cfg.world.halfDepth = clamp(cfg.world.halfDepth, 4, 320);
     cfg.world.ceiling = clamp(cfg.world.ceiling, 6, 600);
     cfg.analysis.flowSlice = !!cfg.analysis.flowSlice;
     if (!Object.prototype.hasOwnProperty.call(D.FLOW_SLICE_PLANES, cfg.analysis.flowSlicePlane)) cfg.analysis.flowSlicePlane = 'horizontal';
@@ -126,6 +154,9 @@
     cfg.camera.lag = clamp(cfg.camera.lag, 0.01, 0.4);
     if (!S.hasSolver(cfg.solverKey)) cfg.solverKey = 'sandbox';
     if (!cfg.objectScale) cfg.objectScale = { x: 1, y: 1, z: 1 };
+    cfg.objectScale.x = clamp(num(cfg.objectScale.x, 1), 0.05, 10);
+    cfg.objectScale.y = clamp(num(cfg.objectScale.y, 1), 0.05, 10);
+    cfg.objectScale.z = clamp(num(cfg.objectScale.z, 1), 0.05, 10);
     return cfg;
   }
 
@@ -420,6 +451,7 @@
 
   function toggleCamFollow() {
     app.cfg.camera.follow = !app.cfg.camera.follow;
+    UI.setToggle($('tCamFollow'), app.cfg.camera.follow);
     app.syncCameraInputs();
   }
 
