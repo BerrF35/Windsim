@@ -15,16 +15,19 @@
 <body>
 
   
-  <div class="cfd-toolbar">
+  <header class="cfd-toolbar">
+    <h1 class="cfd-visually-hidden">WindSim CFD Laboratory</h1>
     <button id="btn-home" class="cfd-tb-btn cfd-home-btn" title="Return to landing page">
       <span class="ico"><i data-lucide="arrow-left" width="16" height="16"></i></span>
     </button>
+    <nav aria-label="Main navigation" style="display: contents;">
     <a href="index.html" class="cfd-brand">
       <span class="cfd-brand-logo">WINDSIM</span>
       <span class="cfd-brand-tag">CFD Lab</span>
     </a>
 
     <a href="sandbox.html" class="cfd-tb-btn" title="Open the aerodynamic sandbox">Sandbox</a>
+    </nav>
 
     <div class="cfd-toolbar-sep"></div>
 
@@ -57,13 +60,13 @@
       <span id="status-dot" class="cfd-status-dot"></span>
       <span id="status-text">Initializing...</span>
     </div>
-  </div>
+  </header>
 
   
   <div class="cfd-body">
 
     
-    <div class="cfd-sidebar">
+    <aside class="cfd-sidebar" aria-label="CFD configuration">
       <div class="cfd-sidebar-scroll">
 
         <div class="cfd-phase-banner">
@@ -90,41 +93,41 @@
 
         
         <div class="cfd-panel is-open" id="p-geometry">
-          <div class="cfd-panel-head">
+          <div class="cfd-panel-head" role="button" tabindex="0" aria-expanded="true">
             <span class="cfd-panel-chevron">&gt;</span>
-            <span class="cfd-panel-title">Geometry</span>
+            <span class="cfd-panel-title" role="heading" aria-level="2">Geometry</span>
             <span class="cfd-panel-badge" id="mesh-badge-name">Sphere</span>
           </div>
           <div class="cfd-panel-body">
-            <div class="cfd-mesh-item is-active" data-mesh="sphere">
+            <div class="cfd-mesh-item is-active" role="button" tabindex="0" aria-pressed="true" data-mesh="sphere">
               <div class="cfd-mesh-ico"><i data-lucide="circle"></i></div>
               <div class="cfd-mesh-info">
                 <div class="cfd-mesh-name">Sphere</div>
                 <div class="cfd-mesh-meta">r = 0.6, ~2500 faces</div>
               </div>
             </div>
-            <div class="cfd-mesh-item" data-mesh="cube">
+            <div class="cfd-mesh-item" role="button" tabindex="0" aria-pressed="false" data-mesh="cube">
               <div class="cfd-mesh-ico"><i data-lucide="square"></i></div>
               <div class="cfd-mesh-info">
                 <div class="cfd-mesh-name">Cube</div>
                 <div class="cfd-mesh-meta">1.0 × 1.0 × 1.0</div>
               </div>
             </div>
-            <div class="cfd-mesh-item" data-mesh="cylinder">
+            <div class="cfd-mesh-item" role="button" tabindex="0" aria-pressed="false" data-mesh="cylinder">
               <div class="cfd-mesh-ico"><i data-lucide="cylinder"></i></div>
               <div class="cfd-mesh-info">
                 <div class="cfd-mesh-name">Cylinder</div>
                 <div class="cfd-mesh-meta">r = 0.4, h = 1.2</div>
               </div>
             </div>
-            <div class="cfd-mesh-item" data-mesh="airfoil">
+            <div class="cfd-mesh-item" role="button" tabindex="0" aria-pressed="false" data-mesh="airfoil">
               <div class="cfd-mesh-ico"><i data-lucide="plane"></i></div>
               <div class="cfd-mesh-info">
                 <div class="cfd-mesh-name">NACA 0012</div>
                 <div class="cfd-mesh-meta">chord = 2.0, span = 1.0</div>
               </div>
             </div>
-            <div class="cfd-mesh-item" data-mesh="car">
+            <div class="cfd-mesh-item" role="button" tabindex="0" aria-pressed="false" data-mesh="car">
               <div class="cfd-mesh-ico"><i data-lucide="car"></i></div>
               <div class="cfd-mesh-info">
                 <div class="cfd-mesh-name">Ahmed Body</div>
@@ -133,11 +136,11 @@
             </div>
 
             <div style="margin-top: 10px;">
-              <div class="cfd-upload-zone" id="upload-zone">
+              <div class="cfd-upload-zone" id="upload-zone" role="button" tabindex="0" aria-controls="file-upload">
                 <div class="cfd-upload-label">+ Import Custom Mesh</div>
                 <div class="cfd-upload-hint">Phase D ready - STL, GLB, or Three.js Geometry</div>
               </div>
-              <input type="file" id="file-upload" accept=".glb,.gltf,.stl" style="display:none" />
+              <input type="file" id="file-upload" accept=".glb,.gltf,.stl" aria-label="Choose a custom mesh file" style="display:none" />
             </div>
             <div class="cfd-step-actions">
               <button id="btn-confirm-geometry" class="cfd-step-btn">Confirm geometry</button>
@@ -147,9 +150,9 @@
 
         
         <div class="cfd-panel" id="p-domain">
-          <div class="cfd-panel-head">
+          <div class="cfd-panel-head" role="button" tabindex="0" aria-expanded="false">
             <span class="cfd-panel-chevron">&gt;</span>
-            <span class="cfd-panel-title">Domain</span>
+            <span class="cfd-panel-title" role="heading" aria-level="2">Domain</span>
             <span class="cfd-panel-badge" id="domain-badge">6.0 x 6.0 x 6.0</span>
           </div>
           <div class="cfd-panel-body">
@@ -183,9 +186,9 @@
 
         <!-- Boundary Conditions -->
         <div class="cfd-panel" id="p-boundary">
-          <div class="cfd-panel-head">
+          <div class="cfd-panel-head" role="button" tabindex="0" aria-expanded="false">
             <span class="cfd-panel-chevron">&gt;</span>
-            <span class="cfd-panel-title">Boundary Conditions</span>
+            <span class="cfd-panel-title" role="heading" aria-level="2">Boundary Conditions</span>
           </div>
           <div class="cfd-panel-body">
             <div class="cfd-ctl">
@@ -216,9 +219,9 @@
 
         
         <div class="cfd-panel" id="p-solver">
-          <div class="cfd-panel-head">
+          <div class="cfd-panel-head" role="button" tabindex="0" aria-expanded="false">
             <span class="cfd-panel-chevron">&gt;</span>
-            <span class="cfd-panel-title">Solver Settings</span>
+            <span class="cfd-panel-title" role="heading" aria-level="2">Solver Settings</span>
           </div>
           <div class="cfd-panel-body">
             <div class="cfd-ctl">
@@ -269,9 +272,9 @@
 
         
         <div class="cfd-panel" id="p-viz">
-          <div class="cfd-panel-head">
+          <div class="cfd-panel-head" role="button" tabindex="0" aria-expanded="false">
             <span class="cfd-panel-chevron">></span>
-            <span class="cfd-panel-title">Visualization</span>
+            <span class="cfd-panel-title" role="heading" aria-level="2">Visualization</span>
           </div>
           <div class="cfd-panel-body">
             <div class="cfd-ctl">
@@ -355,10 +358,10 @@
         </div>
 
       </div>
-    </div>
+    </aside>
 
     
-    <div class="cfd-viewport-wrap">
+    <main class="cfd-viewport-wrap" aria-label="CFD workspace">
       <div class="cfd-viewport" id="cfd-viewport">
 
         
@@ -397,14 +400,14 @@
         </div>
 
       </div>
-    </div>
+    </main>
 
     
     <div class="cfd-results">
 
       <!-- Force Coefficients -->
       <div class="cfd-result-card">
-        <div class="cfd-result-title">Aerodynamic Performance</div>
+        <div class="cfd-result-title" role="heading" aria-level="2">Aerodynamic Performance</div>
         <div class="cfd-result-grid">
           <!-- Raw Forces -->
           <div class="cfd-result-item">
@@ -460,7 +463,7 @@
 
       
       <div class="cfd-result-card">
-        <div class="cfd-result-title">Convergence</div>
+        <div class="cfd-result-title" role="heading" aria-level="2">Convergence</div>
         <canvas class="cfd-conv-canvas" id="conv-graph" width="280" height="100"></canvas>
         <div style="margin-top: 6px; display: flex; justify-content: space-between;">
           <div>
@@ -476,7 +479,7 @@
 
       
       <div class="cfd-result-card" id="validation-log-card" style="display:none;">
-        <div class="cfd-result-title">Validation Log</div>
+        <div class="cfd-result-title" role="heading" aria-level="2">Validation Log</div>
         <div id="validation-log" style="font-family: var(--cfd-mono); font-size: 10px; max-height: 120px; overflow-y: auto; color: var(--cfd-txt3); line-height: 1.6;">
           <!-- Log entries will appear here -->
         </div>
@@ -484,7 +487,7 @@
 
       
       <div class="cfd-result-card" id="p-regime-advisor">
-        <div class="cfd-result-title">Simulation Regime & Advice</div>
+        <div class="cfd-result-title" role="heading" aria-level="2">Simulation Regime & Advice</div>
         <div class="cfd-result-grid">
           <div class="cfd-result-item">
             <div class="cfd-result-label">Regime</div>
@@ -514,7 +517,7 @@
 
       <!-- Solver Info -->
       <div class="cfd-result-card">
-        <div class="cfd-result-title">Solver Info</div>
+        <div class="cfd-result-title" role="heading" aria-level="2">Solver Info</div>
         <div style="font-family: var(--cfd-mono); font-size: 10px; line-height: 2; color: var(--cfd-txt2);">
           Phase: <span style="color: var(--cfd-cyan);" id="r-phase">Phase D — Post-Processing</span><br/>
           System Grade: <span style="color: var(--cfd-cyan);" id="r-tier">Standard Performance</span><br/>
@@ -533,7 +536,7 @@
 
       
       <div class="cfd-result-card" style="border-bottom: none;">
-        <div class="cfd-result-title">About</div>
+        <div class="cfd-result-title" role="heading" aria-level="2">About</div>
         <div style="font-size: 11px; line-height: 1.8; color: var(--cfd-txt3);">
           This page is currently the <strong style="color: var(--cfd-cyan);">Phase D CFD Lab</strong>.
           It implements a deterministic LBM solver core with full observability, 
@@ -545,7 +548,7 @@
   </div>
 
   
-  <div class="cfd-statusbar">
+  <footer class="cfd-statusbar">
     <div class="cfd-sb-item"><span class="cfd-sb-label">PHASE</span> <span class="cfd-sb-val" id="sb-phase">Phase D — Post-Processing</span></div>
     <div class="cfd-sb-sep"></div>
     <div class="cfd-sb-item"><span class="cfd-sb-label">GRADE</span> <span class="cfd-sb-val" id="sb-tier">STANDARD</span></div>
@@ -563,7 +566,7 @@
     <div class="cfd-sb-item"><span class="cfd-sb-label">MESH</span> <span class="cfd-sb-val" id="sb-mesh-name">Sphere</span></div>
     <div style="flex:1;"></div>
     <div class="cfd-sb-item"><span class="cfd-sb-label">FPS</span> <span class="cfd-sb-val" id="sb-fps">—</span></div>
-  </div>
+  </footer>
 
   
   <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>

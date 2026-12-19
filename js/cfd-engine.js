@@ -314,6 +314,11 @@
       if (panel) {
           panel.classList.toggle('is-locked', locks[id]);
           if (locks[id]) panel.classList.remove('is-open');
+          var panelHead = panel.querySelector('.cfd-panel-head');
+          if (panelHead) {
+              panelHead.setAttribute('aria-disabled', String(locks[id]));
+              panelHead.setAttribute('aria-expanded', String(panel.classList.contains('is-open')));
+          }
       }
     });
 
@@ -759,7 +764,11 @@ function initSolver() {
     state.mesh.wireframe = new THREE.LineSegments(new THREE.EdgesGeometry(built, 15), new THREE.LineBasicMaterial({ color: 0x5ad1ff, transparent: true, opacity: 0.08 }));
     state.scene.add(state.mesh.wireframe);
 
-    document.querySelectorAll('.cfd-mesh-item').forEach(el => el.classList.toggle('is-active', el.dataset.mesh === key));
+    document.querySelectorAll('.cfd-mesh-item').forEach(el => {
+      const active = el.dataset.mesh === key;
+      el.classList.toggle('is-active', active);
+      el.setAttribute('aria-pressed', String(active));
+    });
     setText('sb-mesh-name', def.label);
     setText('vp-object', def.label + ' (' + def.meta + ')');
     invalidateWorkflowFrom('geometry', arguments[1] === true);
@@ -876,8 +885,34 @@ function initSolver() {
 
   
   function bindUI() {
-    document.querySelectorAll('.cfd-mesh-item').forEach(el => el.addEventListener('click', () => setMesh(el.dataset.mesh)));
-    document.querySelectorAll('.cfd-panel-head').forEach(el => el.addEventListener('click', () => { if (!el.parentElement.classList.contains('is-locked')) el.parentElement.classList.toggle('is-open'); }));
+    document.querySelectorAll('.cfd-ctl').forEach(group => {
+      const label = group.querySelector('.cfd-ctl-lbl');
+      if (!label) return;
+      group.querySelectorAll('input, select, textarea').forEach(control => {
+        if (!control.labels?.length && !control.hasAttribute('aria-label') && !control.hasAttribute('aria-labelledby')) {
+          control.setAttribute('aria-label', label.textContent.trim());
+        }
+      });
+    });
+    const activateOnKeyboard = (element, activate) => element.addEventListener('keydown', event => {
+      if (event.key !== 'Enter' && event.key !== ' ') return;
+      event.preventDefault();
+      activate();
+    });
+    document.querySelectorAll('.cfd-mesh-item').forEach(el => {
+      const activate = () => setMesh(el.dataset.mesh);
+      el.addEventListener('click', activate);
+      activateOnKeyboard(el, activate);
+    });
+    document.querySelectorAll('.cfd-panel-head').forEach(el => {
+      const activate = () => {
+        if (el.parentElement.classList.contains('is-locked')) return;
+        const expanded = el.parentElement.classList.toggle('is-open');
+        el.setAttribute('aria-expanded', String(expanded));
+      };
+      el.addEventListener('click', activate);
+      activateOnKeyboard(el, activate);
+    });
     document.querySelectorAll('.cfd-viz-btn').forEach(btn => btn.addEventListener('click', () => {
       if (btn.classList.contains('is-disabled')) return;
       document.querySelectorAll('.cfd-viz-btn').forEach(b => b.classList.remove('is-active'));
@@ -904,7 +939,12 @@ function initSolver() {
       applyVizMode();
     }));
 
-    if ($('upload-zone')) $('upload-zone').addEventListener('click', () => $('file-upload').click());
+    if ($('upload-zone')) {
+      const zone = $('upload-zone');
+      const openPicker = () => { if (!zone.classList.contains('is-disabled')) $('file-upload').click(); };
+      zone.addEventListener('click', openPicker);
+      activateOnKeyboard(zone, openPicker);
+    }
     if ($('file-upload')) $('file-upload').addEventListener('change', handleFileUpload);
 
     if ($('btn-confirm-geometry')) $('btn-confirm-geometry').addEventListener('click', async () => {
