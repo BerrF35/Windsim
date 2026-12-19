@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="css/cfd-entry.css" />
+  <link rel="stylesheet" href="css/lab-layout.css" />
   
 </head>
 <body>
@@ -70,11 +71,8 @@
       <div class="cfd-sidebar-scroll">
 
         <div class="cfd-phase-banner">
-          <div class="cfd-phase-eyebrow">Phase D / Post-Processing & Visualization</div>
           <div class="cfd-phase-copy">
-            This lab executes a deterministic <strong>LBM D3Q19 CPU Reference Kernel</strong>.
-            Voxelization is handled on CPU for ground-truth consistency. 
-            Runs are persistent across reloads.
+            Prepare a case, run the CPU-based D3Q19 solver, then inspect the flow and results.
           </div>
           <div class="cfd-phase-meta">
             <span class="cfd-panel-badge" id="wf-phase-badge">Phase D active</span>
@@ -515,9 +513,9 @@
         </div>
       </div>
 
-      <!-- Solver Info -->
-      <div class="cfd-result-card">
-        <div class="cfd-result-title" role="heading" aria-level="2">Solver Info</div>
+      <!-- Technical details stay available without competing with the main results. -->
+      <details class="cfd-result-card cfd-details-card">
+        <summary class="cfd-result-title">Solver details</summary>
         <div style="font-family: var(--cfd-mono); font-size: 10px; line-height: 2; color: var(--cfd-txt2);">
           Phase: <span style="color: var(--cfd-cyan);" id="r-phase">Phase D — Post-Processing</span><br/>
           System Grade: <span style="color: var(--cfd-cyan);" id="r-tier">Standard Performance</span><br/>
@@ -532,36 +530,27 @@
           Geometry Path: <span style="color: var(--cfd-cyan);">CPU Voxelization</span><br/>
           Exportability: <span style="color: var(--cfd-cyan);" id="r-export">JSON Logs / Field Buffers</span>
         </div>
-      </div>
+      </details>
 
       
-      <div class="cfd-result-card" style="border-bottom: none;">
-        <div class="cfd-result-title" role="heading" aria-level="2">About</div>
-        <div style="font-size: 11px; line-height: 1.8; color: var(--cfd-txt3);">
-          This page is currently the <strong style="color: var(--cfd-cyan);">Phase D CFD Lab</strong>.
-          It implements a deterministic LBM solver core with full observability, 
-          divergence checks, and state persistence.
-        </div>
-      </div>
-
     </div>
   </div>
 
   
   <footer class="cfd-statusbar">
-    <div class="cfd-sb-item"><span class="cfd-sb-label">PHASE</span> <span class="cfd-sb-val" id="sb-phase">Phase D — Post-Processing</span></div>
-    <div class="cfd-sb-sep"></div>
-    <div class="cfd-sb-item"><span class="cfd-sb-label">GRADE</span> <span class="cfd-sb-val" id="sb-tier">STANDARD</span></div>
-    <div class="cfd-sb-sep"></div>
+    <div class="cfd-sb-item is-secondary"><span class="cfd-sb-label">PHASE</span> <span class="cfd-sb-val" id="sb-phase">Phase D — Post-Processing</span></div>
+    <div class="cfd-sb-sep is-secondary"></div>
+    <div class="cfd-sb-item is-secondary"><span class="cfd-sb-label">GRADE</span> <span class="cfd-sb-val" id="sb-tier">STANDARD</span></div>
+    <div class="cfd-sb-sep is-secondary"></div>
     <div class="cfd-sb-item"><span class="cfd-sb-label">ITER</span> <span class="cfd-sb-val" id="sb-iter">0</span></div>
     <div class="cfd-sb-sep"></div>
     <div class="cfd-sb-item"><span class="cfd-sb-label">GRID</span> <span class="cfd-sb-val" id="sb-grid">64×64×64</span></div>
-    <div class="cfd-sb-sep"></div>
-    <div class="cfd-sb-item"><span class="cfd-sb-label">τ</span> <span class="cfd-sb-val" id="sb-tau">0.600</span></div>
-    <div class="cfd-sb-sep"></div>
-    <div class="cfd-sb-item"><span class="cfd-sb-label">MODE</span> <span class="cfd-sb-val" id="sb-mode">LAMINAR</span></div>
-    <div class="cfd-sb-sep"></div>
-    <div class="cfd-sb-item"><span class="cfd-sb-label">INLET</span> <span class="cfd-sb-val" id="sb-inlet">0.080</span></div>
+    <div class="cfd-sb-sep is-secondary"></div>
+    <div class="cfd-sb-item is-secondary"><span class="cfd-sb-label">τ</span> <span class="cfd-sb-val" id="sb-tau">0.600</span></div>
+    <div class="cfd-sb-sep is-secondary"></div>
+    <div class="cfd-sb-item is-secondary"><span class="cfd-sb-label">MODE</span> <span class="cfd-sb-val" id="sb-mode">LAMINAR</span></div>
+    <div class="cfd-sb-sep is-secondary"></div>
+    <div class="cfd-sb-item is-secondary"><span class="cfd-sb-label">INLET</span> <span class="cfd-sb-val" id="sb-inlet">0.080</span></div>
     <div class="cfd-sb-sep"></div>
     <div class="cfd-sb-item"><span class="cfd-sb-label">MESH</span> <span class="cfd-sb-val" id="sb-mesh-name">Sphere</span></div>
     <div style="flex:1;"></div>

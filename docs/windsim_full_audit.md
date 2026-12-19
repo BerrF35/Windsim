@@ -56,6 +56,16 @@ The original split-panel launcher and designed Sandbox entry presentation are re
 
 **Verification (continued fixes):** JavaScript parse checks were run on changed scripts. Browser checks confirmed the restored home screen and both lab links, and the Sandbox entry screen mounted over the lab after restoring its React import map. Earlier checks confirmed Sandbox toggle state, Kinematic solver selection, and usable 390×844 layouts for both labs. CFD checks confirmed semantic landmarks and heading levels, named inputs, keyboard activation for mesh and accordion controls, and accurate pressed/expanded state. These checks do not validate long-run CFD numerical accuracy, all saved/imported data cases, or full assistive-technology conformance.
 
+## Interface hierarchy follow-up (2026-12-20)
+
+The launcher and Sandbox onboarding remain unchanged. Inside the labs, Sandbox controls are grouped into Setup, Physics, Analysis, and View tabs; secondary telemetry is collapsed behind a More metrics control. The CFD setup guide has been shortened, technical solver details are collapsible, the results rail appears after a run is prepared, and the status strip shows fewer duplicate configuration values. This is a layout improvement, not a full usability or accessibility re-audit.
+
+| Finding | Interface follow-up |
+| --- | --- |
+| #007 | Partially addressed inside the labs: grouped Sandbox controls and deferred CFD results reduce the first-view control load. Launcher hierarchy and the separate Sandbox onboarding presentation remain as originally designed. |
+
+**Verification (interface hierarchy):** Browser review at 1280×720 confirmed the CFD setup-first view with the empty results rail hidden, and the Sandbox Setup/Physics categories with secondary telemetry collapsed. Switching to Physics displayed only its grouped controls. The Sandbox onboarding remained intact. Mobile breakpoint and assistive-technology reviews were not performed; no claim of full responsive or accessibility conformance is made.
+
 **Repository:** [Windsim](file:///C:/Users/Admin/Desktop/Windsim) (follow-up based on `main` after `e0a3660`)
 **Scope Audited:** 100% line-by-line review of all **28 source files (~15,759 LOC)** + live Playwright runtime, console, network, interactive workflow, and multi-viewport inspection (`1440×900`, `768×1024`, `390×844`) across [index.html](file:///C:/Users/Admin/Desktop/Windsim/index.html), [sandbox.html](file:///C:/Users/Admin/Desktop/Windsim/sandbox.html), and [cfd.html](file:///C:/Users/Admin/Desktop/Windsim/cfd.html) + Modern Web Guidance automated legacy scan + Node validation script execution.
 

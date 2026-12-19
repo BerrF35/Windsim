@@ -272,6 +272,12 @@
 
   
   function syncCFDUI() {
+    var workspace = document.querySelector('.cfd-body');
+    var hasRun = Boolean(state.workflow.run);
+    if (workspace && workspace.classList.contains('has-run') !== hasRun) {
+      workspace.classList.toggle('has-run', hasRun);
+      requestAnimationFrame(resize);
+    }
     var order = ['geometry', 'domain', 'boundary', 'solver', 'run', 'inspect'];
     var firstPending = null;
     for (var i = 0; i < order.length; i++) {

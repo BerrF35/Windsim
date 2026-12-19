@@ -1,0 +1,126 @@
+/* Shared layout refinements for the interactive labs. */
+#sidebar {
+  flex: 0 0 var(--sidebar-width);
+  box-shadow: 14px 0 34px rgba(0, 0, 0, .22);
+}
+
+.sidebar-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--bdr);
+  background: rgba(15, 20, 26, .97);
+  backdrop-filter: blur(12px);
+}
+
+.sidebar-tab {
+  min-height: 36px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--txt3);
+  font: 600 10px/1 'Barlow', sans-serif;
+  cursor: pointer;
+  transition: color .16s ease, background .16s ease, border-color .16s ease;
+}
+
+.sidebar-tab:hover { color: var(--txt); background: rgba(90, 209, 255, .06); }
+.sidebar-tab[aria-pressed="true"] {
+  color: var(--cyan);
+  border-color: rgba(90, 209, 255, .22);
+  background: rgba(90, 209, 255, .1);
+}
+.sidebar-tab:focus-visible { outline: 2px solid var(--cyan); outline-offset: 2px; }
+
+.sidebar-tab-panel[hidden] { display: none !important; }
+.sidebar-tab-panel > details { border-bottom-color: rgba(90, 209, 255, .07); }
+.sidebar-tab-panel > details > summary {
+  min-height: 44px;
+  padding: 12px 16px;
+  color: var(--txt2);
+  font-size: 9px;
+  letter-spacing: 1.6px;
+}
+.sidebar-tab-panel > details[open] > summary { color: var(--cyan); }
+.sidebar-tab-panel > details > .sec-body { padding: 0 16px 16px; }
+
+#hud .hi:nth-child(n + 9) { display: none; }
+#hud.show-all .hi { display: flex; }
+#hud .hud-more {
+  min-height: 40px;
+  align-self: stretch;
+  border: 1px solid rgba(90, 209, 255, .2);
+  border-radius: 9px;
+  background: rgba(90, 209, 255, .07);
+  color: var(--cyan);
+  font: 600 9px/1 'JetBrains Mono', monospace;
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+#hud .hud-more:hover { background: rgba(90, 209, 255, .13); }
+
+.cfd-phase-eyebrow,
+.cfd-phase-meta { display: none; }
+.cfd-phase-banner {
+  margin: 12px;
+  padding: 12px;
+  border-color: var(--cfd-bdr);
+  background: linear-gradient(145deg, rgba(90, 209, 255, .07), rgba(15, 20, 26, .95) 65%);
+}
+.cfd-phase-copy { font-size: 12px; line-height: 1.55; }
+.cfd-phase-steps { gap: 5px; margin-top: 10px; }
+.cfd-step-pill { padding: 5px 7px; font-size: 8px; }
+.cfd-phase-note { margin-top: 9px; font-size: 10px; }
+
+.cfd-body { --cfd-sidebar-w: 304px; }
+.cfd-sidebar { flex-basis: var(--cfd-sidebar-w); width: var(--cfd-sidebar-w); }
+.cfd-body > .cfd-results { display: none; }
+.cfd-body.has-run > .cfd-results {
+  display: flex;
+  flex-basis: min(310px, 28vw);
+  width: min(310px, 28vw);
+}
+.cfd-result-card { padding: 13px 15px; }
+.cfd-result-title { font-size: 9px; letter-spacing: .12em; }
+.cfd-details-card { margin: 0; }
+.cfd-details-card > summary { cursor: pointer; list-style: none; }
+.cfd-details-card > summary::-webkit-details-marker { display: none; }
+.cfd-details-card > summary::after { content: '+'; float: right; color: var(--cfd-cyan); }
+.cfd-details-card[open] > summary::after { content: '−'; }
+.cfd-viewport-wrap { min-width: 0; }
+.cfd-viz-bar { gap: 4px; padding: 5px; }
+.cfd-viz-btn { padding: 7px 9px; }
+
+.cfd-toolbar { gap: 8px; padding-inline: 12px; }
+.cfd-brand { margin-right: 4px; }
+.cfd-toolbar-sep { opacity: .55; }
+.cfd-tb-btn { padding-inline: 10px; }
+.cfd-home-btn { min-width: 36px; }
+.cfd-statusbar { gap: 11px; }
+.cfd-statusbar .is-secondary { display: none; }
+
+@media (max-width: 1100px) {
+  .cfd-body.has-run > .cfd-results { flex-basis: 260px; width: 260px; }
+  .cfd-toolbar { gap: 6px; }
+  .cfd-brand-tag { display: none; }
+}
+
+@media (max-width: 768px) {
+  #sidebar { --sidebar-width: 100%; }
+  .sidebar-tabs { padding: 6px 8px; }
+  .sidebar-tab { min-height: 34px; }
+  #hud { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; padding: 8px; }
+  #hud .hi { min-width: 0; padding: 7px 8px; border-radius: 8px; }
+  #hud .hl { font-size: 7px; letter-spacing: .6px; }
+  #hud .hv { font-size: 11px; }
+  #hud .hud-more { min-width: 0; font-size: 8px; }
+  .cfd-toolbar { flex-wrap: nowrap; overflow-x: auto; }
+  .cfd-toolbar-spacer { display: none; }
+  .cfd-body.has-run > .cfd-results { display: none; }
+}

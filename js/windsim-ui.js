@@ -386,6 +386,91 @@
     }
   }
 
+  function organizeSidebar() {
+    const sidebar = $('sidebar');
+    if (!sidebar || sidebar.dataset.organized === 'true') return;
+
+    const groups = [
+      { id: 'setup', label: 'Setup', sections: ['wind', 'presets', 'object', 'launch conditions', 'environment', 'object geometry'] },
+      { id: 'physics', label: 'Physics', sections: ['wind field', 'chamber', 'test mode', 'physics params', 'simulation'] },
+      { id: 'analysis', label: 'Analysis', sections: ['measurements', 'experiment', 'scenarios', 'validation', 'playback', 'telemetry'] },
+      { id: 'view', label: 'View', sections: ['camera', 'workspace'] }
+    ];
+    const details = Array.from(sidebar.querySelectorAll(':scope > details'));
+    if (!details.length) return;
+
+    const nav = document.createElement('div');
+    nav.className = 'sidebar-tabs';
+    nav.setAttribute('role', 'group');
+    nav.setAttribute('aria-label', 'Control categories');
+    const panels = document.createElement('div');
+    panels.className = 'sidebar-tab-panels';
+    const groupNodes = new Map();
+    const buttons = new Map();
+
+    groups.forEach((group, index) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sidebar-tab';
+      button.textContent = group.label;
+      button.setAttribute('aria-pressed', String(index === 0));
+      const panel = document.createElement('section');
+      panel.className = 'sidebar-tab-panel';
+      panel.id = 'sidebar-panel-' + group.id;
+      panel.setAttribute('aria-label', group.label + ' controls');
+      if (index !== 0) panel.hidden = true;
+      button.setAttribute('aria-controls', panel.id);
+      button.addEventListener('click', () => {
+        buttons.forEach((candidate, key) => {
+          const active = key === group.id;
+          candidate.setAttribute('aria-pressed', String(active));
+          groupNodes.get(key).hidden = !active;
+        });
+      });
+      nav.appendChild(button);
+      panels.appendChild(panel);
+      groupNodes.set(group.id, panel);
+      buttons.set(group.id, button);
+    });
+
+    const firstDetail = details[0];
+    sidebar.insertBefore(nav, firstDetail);
+    sidebar.insertBefore(panels, firstDetail);
+    details.forEach(detail => {
+      const title = (detail.querySelector('summary')?.textContent || '').trim().toLowerCase();
+      const group = groups.find(candidate => candidate.sections.includes(title));
+      if (!group) return;
+      detail.open = group.id === 'setup' && ['wind', 'object'].includes(title);
+      groupNodes.get(group.id).appendChild(detail);
+    });
+    sidebar.dataset.organized = 'true';
+  }
+
+  function organizeHud() {
+    const hud = $('hud');
+    if (!hud || hud.querySelector('.hud-more')) return;
+    const priority = ['Speed', 'Height Y', 'Drag F', 'Lift F', 'Net F', 'AoA', 'Sim Time', 'Reynolds'];
+    const cards = Array.from(hud.querySelectorAll('.hi'));
+    cards.sort((a, b) => {
+      const aLabel = a.querySelector('.hl')?.textContent.trim();
+      const bLabel = b.querySelector('.hl')?.textContent.trim();
+      const aRank = priority.indexOf(aLabel);
+      const bRank = priority.indexOf(bLabel);
+      return (aRank < 0 ? priority.length : aRank) - (bRank < 0 ? priority.length : bRank);
+    }).forEach(card => hud.appendChild(card));
+    const more = document.createElement('button');
+    more.type = 'button';
+    more.className = 'hud-more';
+    more.textContent = 'More metrics';
+    more.setAttribute('aria-expanded', 'false');
+    more.addEventListener('click', () => {
+      const expanded = hud.classList.toggle('show-all');
+      more.setAttribute('aria-expanded', String(expanded));
+      more.textContent = expanded ? 'Fewer metrics' : 'More metrics';
+    });
+    hud.appendChild(more);
+  }
+
   function populateSelect(select, entries) {
     select.innerHTML = '';
     entries.forEach(function (entry) {
@@ -1233,6 +1318,7 @@
   function install(app) {
     injectUiStyles();
     injectExtraPanels(app);
+    organizeSidebar();
     app.savedScenarios = loadScenarioList();
     app.state.experiment.savedRuns = loadExperimentList();
     app.layoutState = loadLayoutState();
@@ -1254,6 +1340,7 @@
     if (!$('hLift')) {
       $('hud').insertAdjacentHTML('beforeend', '<div class="hi"><div class="hl">Lift F</div><div class="hv" id="hLift">0.000 N</div></div><div class="hi"><div class="hl">AoA</div><div class="hv" id="hAoA">0.0 deg</div></div>');
     }
+    organizeHud();
 
     populateStaticSelects(app);
     refreshSavedSweepSelect(app);
