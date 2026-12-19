@@ -268,11 +268,11 @@
             const latticeMapped = this.mapForces(rawForces, inletDir);
             
             // Convert to physical forces (Newtons)
-            const physicalForces = {
+            const physicalForces = cal.status === 'MATCH' ? {
                 drag: latticeMapped.drag * cal.forceScale,
                 lift: latticeMapped.lift * cal.forceScale,
                 side: latticeMapped.side * cal.forceScale
-            };
+            } : { drag: null, lift: null, side: null };
 
             // Physical dynamic pressure (q = 0.5 * rho * U^2) in Pascals
             const dynPressure = 0.5 * cal.rhoPhysical * (cal.uPhysical ** 2);
