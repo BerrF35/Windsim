@@ -1,0 +1,190 @@
+/* WindSim Design System Tokens & Base Accessibility Rules */
+
+:root {
+  /* Surfaces */
+  --ws-bg: #FFFFFF;
+  --ws-surf: #F7F7F8;
+  --ws-surf-alt: #F1F2F4;
+  --ws-viewport-bg: #141920;
+
+  /* Borders */
+  --ws-border: #E2E4E8;
+  --ws-border-strong: #C9CDD4;
+
+  /* Accent (White-and-Orange Precision Engineering Palette) */
+  --ws-accent: #C4452B;
+  --ws-accent-hover: #B83D24;
+  --ws-accent-surface: #CC4B30;
+  --ws-accent-bright: #E8715A;
+  --ws-accent-soft: #FFF3EE;
+  --ws-accent-soft-ink: #9A3412;
+
+  /* Ink */
+  --ws-ink: #181412;
+  --ws-ink-secondary: #4A433F;
+  --ws-ink-muted: #5C534E;
+
+  /* Semantic Status */
+  --ws-ok: #15803D;
+  --ws-warn: #B45309;
+  --ws-err: #B91C1C;
+
+  /* Focus */
+  --ws-focus: #181412;
+  --ws-focus-ring: 0 0 0 2px #FFFFFF, 0 0 0 4px var(--ws-accent);
+
+  /* Typography */
+  --ws-font-sans: 'Barlow', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+  --ws-font-display: 'Outfit', 'Barlow', system-ui, -apple-system, sans-serif;
+  --ws-font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+
+  /* Spacing Scale (4px / 8pt Grid) */
+  --ws-space-1: 4px;
+  --ws-space-2: 8px;
+  --ws-space-3: 12px;
+  --ws-space-4: 16px;
+  --ws-space-6: 24px;
+  --ws-space-8: 32px;
+
+  /* Radii (3 Tokens) */
+  --ws-radius-sm: 6px;
+  --ws-radius-md: 10px;
+  --ws-radius-lg: 14px;
+
+  /* Z-Index Layers (6 Tokens) */
+  --ws-z-base: 1;
+  --ws-z-overlay: 10;
+  --ws-z-header: 20;
+  --ws-z-drawer: 30;
+  --ws-z-modal: 40;
+  --ws-z-transition: 50;
+
+  /* Motion */
+  --ws-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --ws-duration-fast: 140ms;
+  --ws-duration-modal: 220ms;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  color-scheme: light;
+}
+
+body {
+  margin: 0;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-family: var(--ws-font-sans);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Double-ring focus indicator: high contrast on both light and dark surfaces */
+:focus-visible {
+  outline: 2px solid var(--ws-focus);
+  outline-offset: 2px;
+  box-shadow: var(--ws-focus-ring);
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Non-blocking accessible toast live region */
+.ws-toast-region {
+  position: fixed;
+  right: var(--ws-space-4);
+  bottom: var(--ws-space-4);
+  z-index: var(--ws-z-modal);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ws-space-2);
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.ws-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--ws-space-3);
+  padding: var(--ws-space-3) var(--ws-space-4);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-md);
+  box-shadow: 0 8px 24px rgba(24, 20, 18, 0.14);
+  font-size: 13px;
+  line-height: 1.4;
+}
+
+.ws-toast--ok {
+  border-color: var(--ws-ok);
+}
+
+.ws-toast--warn {
+  border-color: var(--ws-warn);
+}
+
+.ws-toast--err,
+.ws-toast--error {
+  border-color: var(--ws-err);
+}
+
+.ws-toast-close {
+  flex: 0 0 auto;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0 6px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surf);
+  color: var(--ws-ink-secondary);
+  cursor: pointer;
+  line-height: 1;
+}
+
+.ws-toast-close:hover {
+  background: var(--ws-surf-alt);
+  color: var(--ws-ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

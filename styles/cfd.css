@@ -1,0 +1,1223 @@
+/* WindSim CFD Laboratory — White-and-Orange Precision Workbench Styles */
+
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
+body.cfd-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-family: var(--ws-font-sans);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ws-border-strong) transparent;
+}
+
+/* Shared Topbar Fallback & CFD Topbar Enhancements */
+.ws-topbar {
+  position: relative;
+  z-index: var(--ws-z-header);
+  flex: 0 0 auto;
+  height: 48px;
+  display: flex;
+  align-items: center;
+  gap: var(--ws-space-3);
+  padding: 0 var(--ws-space-4);
+  background: var(--ws-bg);
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.ws-brand {
+  font-family: var(--ws-font-display);
+  font-size: 15px;
+  font-weight: 800;
+  letter-spacing: 0.14em;
+  color: var(--ws-ink);
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.ws-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--ws-surf-alt);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  flex-shrink: 0;
+}
+
+.ws-mode-switch a {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 4px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ws-ink-secondary);
+  text-decoration: none;
+  transition: background-color var(--ws-duration-fast) var(--ws-ease-out),
+              color var(--ws-duration-fast) var(--ws-ease-out);
+}
+
+.ws-mode-switch a:hover {
+  color: var(--ws-ink);
+}
+
+.ws-mode-switch a.is-active {
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-soft-ink);
+}
+
+.ws-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--ws-space-2);
+  margin-left: auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.ws-topbar-actions::-webkit-scrollbar {
+  display: none;
+}
+
+.ws-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--ws-radius-sm);
+  border: 1px solid var(--ws-border-strong);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color var(--ws-duration-fast) var(--ws-ease-out),
+              border-color var(--ws-duration-fast) var(--ws-ease-out),
+              transform 70ms var(--ws-ease-out);
+}
+
+.ws-btn:hover:not(:disabled) {
+  background: var(--ws-surf-alt);
+  border-color: var(--ws-ink-muted);
+}
+
+.ws-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.ws-btn:disabled,
+.ws-btn.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ws-btn-primary {
+  background: var(--ws-accent);
+  border-color: var(--ws-accent);
+  color: #FFFFFF;
+}
+
+.ws-btn-primary:hover:not(:disabled) {
+  background: var(--ws-accent-hover);
+  border-color: var(--ws-accent-hover);
+}
+
+.ws-btn-danger:hover:not(:disabled) {
+  border-color: var(--ws-err);
+  color: var(--ws-err);
+  background: #FEF2F2;
+}
+
+.ws-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 30px;
+  padding: 0 10px;
+  background: var(--ws-surf);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ws-ink-secondary);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.cfd-status-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--ws-ink-muted);
+  flex-shrink: 0;
+}
+
+.cfd-status-dot.is-ready {
+  background: var(--ws-ok);
+}
+
+.cfd-status-dot.is-running {
+  background: var(--ws-accent);
+}
+
+.cfd-status-dot.is-error {
+  background: var(--ws-err);
+}
+
+.ws-drawer-toggle {
+  display: none;
+}
+
+/* Main Workbench Body */
+.cfd-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  position: relative;
+  overflow: hidden;
+  background: var(--ws-bg);
+}
+
+/* Left Sidebar / Controls Drawer */
+.cfd-sidebar {
+  width: 316px;
+  flex: 0 0 316px;
+  display: flex;
+  flex-direction: column;
+  background: var(--ws-surf);
+  border-right: 1px solid var(--ws-border);
+  min-height: 0;
+  z-index: var(--ws-z-base);
+}
+
+.cfd-sidebar-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: var(--ws-space-3);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ws-border-strong) transparent;
+}
+
+.ws-drawer-header {
+  display: none;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--ws-space-3) var(--ws-space-4);
+  border-bottom: 1px solid var(--ws-border);
+  background: var(--ws-bg);
+}
+
+.ws-drawer-title {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ws-ink);
+}
+
+.ws-drawer-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 44px;
+  min-height: 44px;
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-surf);
+  color: var(--ws-ink);
+  font-size: 18px;
+  cursor: pointer;
+}
+
+/* Quick Case Presets & Workflow Strip */
+.cfd-quickstart {
+  padding-bottom: var(--ws-space-3);
+  margin-bottom: var(--ws-space-3);
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.cfd-section-heading {
+  margin: 0 0 4px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ws-ink);
+}
+
+.cfd-preset-desc {
+  margin: 6px 0 10px 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--ws-ink-secondary);
+}
+
+.cfd-quickrun-btn {
+  width: 100%;
+  height: 38px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.cfd-workflow-strip {
+  margin-top: var(--ws-space-3);
+  padding-top: var(--ws-space-3);
+  border-top: 1px solid var(--ws-border);
+}
+
+.cfd-phase-steps {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.cfd-step-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 6px;
+  border-radius: 4px;
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-border);
+  color: var(--ws-ink-muted);
+}
+
+.cfd-step-pill.is-current {
+  border-color: var(--ws-accent);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-soft-ink);
+}
+
+.cfd-step-pill.is-complete {
+  border-color: var(--ws-ok);
+  background: #F0FDF4;
+  color: var(--ws-ok);
+}
+
+.cfd-phase-note {
+  margin-top: 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ws-ink-secondary);
+}
+
+.cfd-tier-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ws-space-2);
+  margin-top: 6px;
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  color: var(--ws-ink-muted);
+}
+
+/* Native <details> Accordions */
+.cfd-accordion {
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.cfd-accordion summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--ws-space-2);
+  padding: 11px 2px;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ws-ink);
+  user-select: none;
+}
+
+.cfd-accordion summary::-webkit-details-marker {
+  display: none;
+}
+
+.cfd-accordion summary::after {
+  content: '+';
+  font-family: var(--ws-font-mono);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ws-ink-muted);
+}
+
+.cfd-accordion[open] summary::after {
+  content: '−';
+  color: var(--ws-accent);
+}
+
+.cfd-accordion.is-locked summary {
+  color: var(--ws-ink-muted);
+  cursor: not-allowed;
+}
+
+.cfd-accordion-badge {
+  margin-left: auto;
+  margin-right: 6px;
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ws-ink-muted);
+}
+
+.cfd-accordion-body {
+  padding: 2px 2px 14px 2px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/* Mesh Selector Buttons */
+.cfd-mesh-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cfd-mesh-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--ws-radius-sm);
+  border: 1px solid var(--ws-border);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--ws-duration-fast) var(--ws-ease-out),
+              background-color var(--ws-duration-fast) var(--ws-ease-out);
+}
+
+.cfd-mesh-item:hover {
+  border-color: var(--ws-border-strong);
+  background: var(--ws-surf-alt);
+}
+
+.cfd-mesh-item.is-active {
+  border-color: var(--ws-accent);
+  background: var(--ws-accent-soft);
+}
+
+.cfd-mesh-ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--ws-surf-alt);
+  color: var(--ws-ink-secondary);
+  flex-shrink: 0;
+}
+
+.cfd-mesh-item.is-active .cfd-mesh-ico {
+  background: var(--ws-bg);
+  color: var(--ws-accent-soft-ink);
+}
+
+.cfd-mesh-name {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.cfd-mesh-meta {
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  color: var(--ws-ink-muted);
+}
+
+/* Upload Dropzone */
+.cfd-upload-zone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 12px;
+  border: 1px dashed var(--ws-border-strong);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-bg);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color var(--ws-duration-fast) var(--ws-ease-out),
+              background-color var(--ws-duration-fast) var(--ws-ease-out);
+}
+
+.cfd-upload-zone:hover {
+  border-color: var(--ws-accent);
+  background: var(--ws-accent-soft);
+}
+
+.cfd-upload-label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ws-accent);
+}
+
+.cfd-upload-hint {
+  font-size: 11px;
+  color: var(--ws-ink-muted);
+  margin-top: 2px;
+}
+
+/* Form Controls */
+.cfd-ctl {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.cfd-ctl-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--ws-space-2);
+}
+
+.cfd-ctl-lbl {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ws-ink-secondary);
+}
+
+.cfd-ctl-val {
+  font-family: var(--ws-font-mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ws-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.cfd-ctl-note {
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ws-ink-muted);
+}
+
+.cfd-select,
+.cfd-input-mini {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.cfd-range {
+  width: 100%;
+  height: 6px;
+  appearance: none;
+  -webkit-appearance: none;
+  background: var(--ws-border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.cfd-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ws-accent);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(24, 20, 18, 0.3);
+  cursor: pointer;
+}
+
+.cfd-range::-moz-range-track {
+  height: 6px;
+  background: var(--ws-border);
+  border-radius: 999px;
+}
+
+.cfd-range::-moz-range-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--ws-accent);
+  border: 2px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(24, 20, 18, 0.3);
+  cursor: pointer;
+}
+
+.cfd-toggle-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.cfd-toggle-btn {
+  height: 32px;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-bg);
+  color: var(--ws-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.cfd-toggle-btn.is-active {
+  background: var(--ws-accent-soft);
+  border-color: var(--ws-accent);
+  color: var(--ws-accent-soft-ink);
+}
+
+.cfd-checkbox-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--ws-ink);
+  cursor: pointer;
+}
+
+.cfd-checkbox-label input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--ws-accent);
+}
+
+.cfd-step-btn {
+  width: 100%;
+  height: 34px;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-sm);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color var(--ws-duration-fast) var(--ws-ease-out),
+              border-color var(--ws-duration-fast) var(--ws-ease-out);
+}
+
+.cfd-step-btn:hover:not(:disabled) {
+  background: var(--ws-accent-soft);
+  border-color: var(--ws-accent);
+  color: var(--ws-accent-soft-ink);
+}
+
+.cfd-step-btn:disabled,
+.cfd-step-btn.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+/* 3D Viewport */
+.cfd-viewport-wrap {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  display: flex;
+  background: var(--ws-viewport-bg);
+}
+
+.cfd-viewport {
+  position: relative;
+  flex: 1 1 auto;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  touch-action: none;
+}
+
+.cfd-viewport canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.cfd-vp-overlay {
+  position: absolute;
+  z-index: var(--ws-z-overlay);
+}
+
+.cfd-vp-info {
+  top: 12px;
+  left: 12px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ws-ink);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-md);
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  max-width: min(290px, calc(100% - 24px));
+  box-shadow: 0 4px 14px rgba(10, 14, 19, 0.25);
+  pointer-events: none;
+}
+
+.cfd-vp-info strong {
+  color: var(--ws-ink);
+}
+
+.cfd-progress-wrap {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.cfd-progress-track {
+  width: 100%;
+  height: 5px;
+  background: var(--ws-surf-alt);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.cfd-progress-fill {
+  height: 100%;
+  width: 0%;
+  background: var(--ws-accent);
+  transition: width 120ms linear;
+}
+
+.cfd-viz-bar {
+  bottom: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: 0 6px 20px rgba(10, 14, 19, 0.3);
+  max-width: calc(100% - 24px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cfd-viz-bar::-webkit-scrollbar {
+  display: none;
+}
+
+.cfd-viz-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--ws-radius-sm);
+  background: transparent;
+  color: var(--ws-ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.cfd-viz-btn:hover:not(:disabled) {
+  background: var(--ws-surf-alt);
+  color: var(--ws-ink);
+}
+
+.cfd-viz-btn.is-active {
+  background: var(--ws-accent);
+  color: #FFFFFF;
+}
+
+.cfd-viz-btn:disabled,
+.cfd-viz-btn.is-disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.cfd-vp-legend {
+  top: 12px;
+  right: 12px;
+  width: 196px;
+  padding: 10px 12px;
+  background: rgba(255, 255, 255, 0.94);
+  color: var(--ws-ink);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-md);
+  box-shadow: 0 4px 14px rgba(10, 14, 19, 0.25);
+  pointer-events: none;
+}
+
+.cfd-legend-title {
+  font-size: 11px;
+  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--ws-ink);
+}
+
+.cfd-legend-bar {
+  height: 10px;
+  border-radius: 4px;
+  border: 1px solid var(--ws-border);
+}
+
+.cfd-legend-range {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 4px;
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  color: var(--ws-ink-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cfd-gpu-error {
+  position: absolute;
+  inset: 0;
+  z-index: var(--ws-z-modal);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: var(--ws-space-6);
+  background: rgba(20, 25, 32, 0.94);
+  color: #FFFFFF;
+  text-align: center;
+  gap: var(--ws-space-2);
+}
+
+.cfd-gpu-error-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.cfd-gpu-error-body,
+.cfd-gpu-error-hint {
+  max-width: 420px;
+  font-size: 13px;
+  color: #D1D5DB;
+}
+
+/* Right Results Rail */
+.cfd-results {
+  width: 316px;
+  flex: 0 0 316px;
+  display: flex;
+  flex-direction: column;
+  background: var(--ws-surf);
+  border-left: 1px solid var(--ws-border);
+  min-height: 0;
+  overflow-y: auto;
+  padding: var(--ws-space-3);
+  gap: var(--ws-space-3);
+  scrollbar-width: thin;
+  scrollbar-color: var(--ws-border-strong) transparent;
+}
+
+/* Hide right results rail on desktop until case is prepared/running */
+@media (min-width: 1025px) {
+  .cfd-body:not(.has-run) > .cfd-results {
+    display: none;
+  }
+}
+
+.cfd-result-section {
+  padding-bottom: var(--ws-space-3);
+  border-bottom: 1px solid var(--ws-border);
+}
+
+.cfd-result-section:last-child {
+  border-bottom: none;
+}
+
+.cfd-result-title {
+  margin: 0 0 8px 0;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ws-ink);
+}
+
+.cfd-result-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.cfd-result-item {
+  min-width: 0;
+  padding: 6px 8px;
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+}
+
+.cfd-result-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ws-ink-muted);
+}
+
+.cfd-result-value {
+  margin-top: 2px;
+  min-width: 0;
+  font-family: var(--ws-font-mono);
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.25;
+  color: var(--ws-ink);
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.cfd-result-value--accent {
+  color: var(--ws-accent);
+}
+
+.cfd-result-meta {
+  margin-top: 8px;
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--ws-ink-secondary);
+}
+
+.cfd-conv-canvas {
+  width: 100%;
+  height: 104px;
+  display: block;
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+}
+
+.cfd-log-list {
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  line-height: 1.55;
+  max-height: 140px;
+  overflow-y: auto;
+  color: var(--ws-ink-secondary);
+  background: var(--ws-bg);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  padding: 6px 8px;
+}
+
+.cfd-log-entry {
+  margin-bottom: 4px;
+}
+
+.cfd-log-tag {
+  font-weight: 700;
+  margin-right: 4px;
+}
+
+.cfd-log-tag--ok { color: var(--ws-ok); }
+.cfd-log-tag--warn { color: var(--ws-warn); }
+.cfd-log-tag--err { color: var(--ws-err); }
+.cfd-log-tag--info { color: var(--ws-accent); }
+
+/* Bottom Statusbar */
+.cfd-statusbar {
+  flex: 0 0 auto;
+  height: 34px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--ws-space-4);
+  background: var(--ws-surf);
+  border-top: 1px solid var(--ws-border);
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  color: var(--ws-ink-secondary);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.cfd-statusbar::-webkit-scrollbar {
+  display: none;
+}
+
+.cfd-sb-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+}
+
+.cfd-sb-label {
+  color: var(--ws-ink-muted);
+  font-weight: 600;
+}
+
+.cfd-sb-val {
+  color: var(--ws-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.cfd-sb-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--ws-border-strong);
+  flex-shrink: 0;
+}
+
+.cfd-sb-spacer {
+  flex: 1 1 auto;
+}
+
+/* Native <dialog> Modal */
+dialog.cfd-modal {
+  margin: auto;
+  padding: 0;
+  width: min(420px, calc(100vw - 32px));
+  border: 1px solid var(--ws-border-strong);
+  border-radius: var(--ws-radius-lg);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  box-shadow: 0 20px 48px rgba(24, 20, 18, 0.24);
+}
+
+dialog.cfd-modal::backdrop {
+  background: rgba(20, 25, 32, 0.55);
+}
+
+.cfd-modal-inner {
+  padding: var(--ws-space-6);
+  display: flex;
+  flex-direction: column;
+  gap: var(--ws-space-4);
+}
+
+.cfd-modal-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.cfd-modal-info {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--ws-surf);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+  font-family: var(--ws-font-mono);
+  font-size: 12px;
+}
+
+.cfd-modal-row {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--ws-space-2);
+}
+
+.cfd-modal-label {
+  color: var(--ws-ink-muted);
+}
+
+.cfd-modal-val {
+  font-weight: 700;
+  color: var(--ws-ink);
+}
+
+.cfd-modal-note {
+  font-size: 12px;
+  color: var(--ws-ink-secondary);
+}
+
+.cfd-modal-actions {
+  display: flex;
+  gap: var(--ws-space-2);
+  justify-content: flex-end;
+}
+
+/* Backdrop Scrim */
+.ws-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: calc(var(--ws-z-drawer) - 1);
+  background: rgba(20, 25, 32, 0.45);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--ws-duration-modal) var(--ws-ease-out);
+}
+
+.ws-scrim.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+/* Tablet & Mobile Slide-Over Drawers (<= 1024px) */
+@media (max-width: 1024px) {
+  .ws-topbar {
+    height: 52px;
+    padding: 0 var(--ws-space-2);
+    gap: 6px;
+  }
+
+  .ws-status-pill,
+  #btn-run,
+  #btn-pause,
+  #btn-reset,
+  #btn-export,
+  #btn-screenshot {
+    display: none;
+  }
+
+  .ws-topbar-actions {
+    overflow: visible;
+    flex-shrink: 0;
+  }
+
+  .ws-drawer-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 44px;
+    min-height: 44px;
+    padding: 0 10px;
+    border: 1px solid var(--ws-border-strong);
+    border-radius: var(--ws-radius-sm);
+    background: var(--ws-bg);
+    color: var(--ws-ink);
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    flex-shrink: 0;
+  }
+
+  .ws-brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .ws-btn {
+    min-height: 44px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .cfd-viz-btn {
+    height: auto;
+    min-height: 44px;
+  }
+
+  .ws-drawer-header {
+    display: flex;
+  }
+
+  .ws-drawer {
+    position: fixed;
+    top: 52px;
+    bottom: 0;
+    width: min(360px, 88vw);
+    max-width: 88vw;
+    z-index: var(--ws-z-drawer);
+    box-shadow: 0 12px 32px rgba(20, 25, 32, 0.28);
+    transition: transform var(--ws-duration-modal) var(--ws-ease-out);
+  }
+
+  .ws-drawer--left {
+    left: 0;
+    transform: translateX(-105%);
+  }
+
+  .ws-drawer--left.is-open {
+    transform: translateX(0);
+  }
+
+  .ws-drawer--right {
+    right: 0;
+    transform: translateX(105%);
+  }
+
+  .ws-drawer--right.is-open {
+    transform: translateX(0);
+  }
+
+  .cfd-vp-info {
+    font-size: 11px;
+    padding: 8px 10px;
+    max-width: 210px;
+  }
+
+  .cfd-vp-legend {
+    width: 152px;
+    padding: 8px;
+  }
+}
+
+@media (max-width: 640px) {
+  .ws-topbar {
+    gap: 4px;
+    padding: 0 6px;
+  }
+
+  .ws-drawer-toggle {
+    padding: 0 8px;
+    font-size: 12px;
+  }
+
+  .ws-brand {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    font-size: 11px;
+    letter-spacing: 0.06em;
+    padding: 0 2px;
+  }
+
+  .ws-mode-switch a {
+    padding: 4px 7px;
+    font-size: 11px;
+  }
+
+  .ws-topbar-actions {
+    display: none;
+  }
+
+  .ws-mode-switch {
+    margin-left: auto;
+  }
+
+  .ws-status-pill {
+    display: none;
+  }
+
+  .cfd-sb-secondary {
+    display: none;
+  }
+
+  .cfd-vp-info {
+    max-width: calc(100% - 24px);
+  }
+
+  .cfd-vp-legend {
+    top: auto;
+    bottom: 70px;
+    right: 12px;
+  }
+
+  .cfd-range::-webkit-slider-thumb,
+  .cfd-range::-moz-range-thumb {
+    width: 22px;
+    height: 22px;
+  }
+}

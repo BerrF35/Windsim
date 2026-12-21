@@ -1,0 +1,12 @@
+{
+  "name": "windsim",
+  "private": true,
+  "version": "2.0.0",
+  "type": "commonjs",
+  "description": "Browser-native Aerodynamic Sandbox and D3Q19 Lattice Boltzmann CFD Laboratory.",
+  "scripts": {
+    "test": "node --test tests/*.test.js",
+    "test:e2e": "node tests/e2e-browser.mjs"
+  },
+  "license": "MIT"
+}

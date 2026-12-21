@@ -1,62 +1,53 @@
 # WindSim
 
-WindSim is a browser-native aerodynamics project with two distinct surfaces:
+WindSim is a zero-build, browser-native aerodynamics workspace with two dedicated simulation labs:
 
-- `sandbox.html`: the working reduced-order 3D wind sandbox
-- `cfd.html`: the Phase D CFD laboratory workbench with a deterministic LBM solver stack and post-processing visualization
+- `pages/sandbox.html`: Reduced-order 3D Aerodynamic Sandbox with rigid-body flight dynamics, spin/Magnus coupling, ground contact, presets, parameter sweeps, and live telemetry.
+- `pages/cfd.html`: CFD Laboratory featuring a deterministic D3Q19 Lattice Boltzmann Method (LBM) solver (CPU / Web Worker), mesh voxelization, regime calibration, and Three.js WebGL post-processing visualization.
 
-The launcher at `index.html` routes between them.
+The launcher at `index.html` routes between both labs.
 
-## Current State
+## Running Locally
 
-### Sandbox
+Serve the repository root with any static HTTP server:
 
-The sandbox is the mature part of the project. It currently provides:
+```bash
+python -m http.server 8080
+```
 
-- reduced-order rigid-body aerodynamics with drag, lift, Magnus force, rotation, contact, and telemetry
-- experiment workflows such as mounted mode, playback, sweeps, saved comparisons, and flow-probe slices
-- a modular split across `js/windsim-app.js`, `js/windsim-physics.js`, `js/windsim-ui.js`, `js/windsim-scene.js`, `js/windsim-workflows.js`, `js/windsim-textures.js`, and `js/windsim-models.js`
-- multiple solver registrations through `js/windsim-solvers.js`
+Then open `http://localhost:8080/` in your browser.
 
-### CFD Lab
+## Testing
 
-The CFD surface is currently in Phase D (Post-Processing & Visualization).
+```bash
+npm test
+npm run test:e2e
+```
 
-What is real today:
+## Repository Structure
 
-- WebGPU capability detection and hardware-tier routing
-- A complete workflow guiding you through geometry, domain, boundary, solver setup, execution, and inspection
-- A Three.js viewport rendering domain boundary, voxelized mesh geometry, slices, and streamlines
-- A deterministic D3Q19 Lattice Boltzmann Method (LBM) solver core running on the CPU
-- Drag, lift, and side force calculations with dynamic calibration and capability advising
-- Session persistence (state saving and recovery) via IndexedDB
-- Live post-processing visualization (pressure/velocity slice maps, streamline seeding, color mapping)
+```text
+Windsim/
+├── index.html                  # Dual-mode launcher
+├── package.json                # Node test & E2E scripts
+├── pages/
+│   ├── sandbox.html            # Aerodynamic Sandbox surface
+│   └── cfd.html                # CFD Laboratory workbench
+├── styles/
+│   ├── tokens.css              # Design tokens, focus rings & accessibility base
+│   ├── entry.css               # Launcher styles
+│   ├── lab-shell.css           # Shared lab topbar, drawers & responsive shell
+│   ├── sandbox.css             # Sandbox layout & telemetry styles
+│   └── cfd.css                 # CFD workbench & results styles
+├── src/
+│   ├── shared/                 # Cross-surface utilities, portal transition & launcher
+│   ├── sandbox/                # Sandbox physics, solvers, 3D scene, models, textures & UI
+│   └── cfd/                    # LBM solver, geometry voxelizer, Web Worker, post-proc & UI
+├── assets/                     # 3D GLB model & HDR environment assets
+├── tests/                      # Node unit/solver tests & Playwright multi-viewport E2E
+└── docs/                       # Audit, changelog & validation documentation
+```
 
-What is not real yet:
+## License
 
-- Full WebGPU-based solver computing layer (currently using CPU reference kernel; WebGPU is used for visualization only)
-
-## Experimental Solver Work
-
-`js/windsim-cfd.js` contains an experimental 2D grid-based solver path for the sandbox side. It is transitional work, not the final CFD lab backend, and it does not yet replace the full reduced-order pipeline with a true coupled 3D solver.
-
-## Repo Layout
-
-- `index.html`
-  Launcher that routes to the sandbox or the CFD lab.
-- `sandbox.html`
-  Working reduced-order simulator surface.
-- `cfd.html`
-  Phase D CFD workbench.
-- `css/windsim-entry.css`
-  Entry and landing system styling for the sandbox experience.
-- `css/cfd-entry.css`
-  CFD lab styling.
-- `js/windsim-*.js`
-  Sandbox modules.
-- `js/cfd-*.js`
-  CFD workbench modules (geometry, coefficients, solver, observability, post-processing, regime, and engine).
-- `js/windsim-cfd.js`
-  Experimental sandbox-side grid solver work.
-- `docs/CHANGELOG.md`
-  High-level change history.
+MIT — see [LICENSE](LICENSE).

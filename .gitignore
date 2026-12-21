@@ -6,3 +6,11 @@ _dump*.html
 .tmp-entry*
 playwright-report/
 test-results/
+.playwright-mcp/
+node_modules/
+coverage/
+*.lcov
+tests/output/
+tests/screenshots/
+*.log
+.vscode/

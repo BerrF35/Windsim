@@ -1,0 +1,423 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>WindSim — Aerodynamic Sandbox</title>
+  <meta name="description" content="WindSim Aerodynamic Sandbox — interactive 3D flight trajectories, spin, wind shear, and telemetry in the browser.">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23C4452B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'><path d='M17.7 7.7a2.5 2.5 0 1 1 1.8 4.3H2'/><path d='M9.6 4.6A2 2 0 1 1 11 8H2'/><path d='M12.6 19.4A2 2 0 1 0 14 16H2'/></svg>">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="../styles/tokens.css">
+  <link rel="stylesheet" href="../styles/lab-shell.css">
+  <link rel="stylesheet" href="../styles/sandbox.css">
+</head>
+<body class="ws-lab-shell">
+  <h1 class="sr-only">WindSim Aerodynamic Sandbox</h1>
+
+  <header class="ws-topbar">
+    <button type="button" class="ws-btn ws-btn-secondary ws-drawer-toggle" id="ws-toggle-controls" aria-label="Toggle simulation controls" aria-expanded="false" aria-controls="sidebar">
+      Controls
+    </button>
+    <a class="ws-brand" href="../index.html">WINDSIM</a>
+    <nav class="ws-mode-switch" aria-label="WindSim labs">
+      <a href="./sandbox.html" class="is-active" aria-current="page">Sandbox</a>
+      <a href="./cfd.html">CFD Lab</a>
+    </nav>
+    <div class="ws-topbar-actions">
+      <button type="button" class="ws-btn ws-btn-primary ws-btn-sm" id="topbarPauseBtn">Pause</button>
+      <button type="button" class="ws-btn ws-btn-secondary ws-btn-sm" id="topbarResetBtn">Reset</button>
+    </div>
+    <div class="ws-status-pill" id="status-pill" role="status" aria-live="polite">
+      <span id="sTxt" class="sr">RUNNING</span>
+    </div>
+  </header>
+
+  <div class="ws-lab-workspace">
+    <div class="ws-scrim" id="ws-scrim" aria-hidden="true"></div>
+
+    <aside class="ws-drawer ws-drawer--left" id="sidebar" aria-label="Simulation controls">
+      <div class="ws-drawer-header">
+        <h2 class="ws-drawer-title">Controls</h2>
+        <button type="button" class="ws-btn ws-btn-secondary ws-drawer-close" id="ws-close-controls" aria-label="Close simulation controls">Close</button>
+      </div>
+
+      <div class="ws-sidebar-scroll">
+        <!-- Front-and-center Quick Start: Guided Presets -->
+        <details open id="sec-presets">
+          <summary>Guided Presets</summary>
+          <div class="sec-body">
+            <div class="ctl">
+              <label class="ctl-lbl" for="presetSelect">Choose a scenario</label>
+              <select id="presetSelect"></select>
+              <p class="preset-desc" id="presetDesc">Drops a soccer ball into a steady 20 m/s crosswind over grass.</p>
+            </div>
+            <button type="button" class="btn btn-primary" id="applyPresetBtn">Apply Preset</button>
+          </div>
+        </details>
+
+        <!-- Primary Controls: immediate access -->
+        <details open id="sec-primary">
+          <summary>Primary Controls</summary>
+          <div class="sec-body">
+            <div class="ctl">
+              <label class="ctl-lbl" for="objSelect">Object</label>
+              <select id="objSelect"></select>
+              <div class="obj-info-grid">
+                <div><span class="oi-l">MASS</span><span class="oi-v tabular-nums" id="iMass">--</span></div>
+                <div><span class="oi-l">CD0</span><span class="oi-v tabular-nums" id="iCd">--</span></div>
+                <div><span class="oi-l">AREA</span><span class="oi-v tabular-nums" id="iArea">--</span></div>
+                <div><span class="oi-l">RADIUS</span><span class="oi-v tabular-nums" id="iR">--</span></div>
+                <div><span class="oi-l">I FACTOR</span><span class="oi-v tabular-nums" id="iI">--</span></div>
+                <div><span class="oi-l">AERO</span><span class="oi-v" id="iCdMode">--</span></div>
+              </div>
+            </div>
+
+            <div class="ctl">
+              <div class="ctl-row">
+                <label class="ctl-lbl" for="sSpeed">Wind Speed</label>
+                <span class="ctl-val tabular-nums" id="vSpeed">20.0 m/s</span>
+              </div>
+              <input type="range" id="sSpeed" min="0" max="60" value="20" step="0.5">
+              <div class="sub-lbl" id="beaufort">Gale</div>
+            </div>
+
+            <div class="ctl">
+              <div class="ctl-row">
+                <label class="ctl-lbl" for="sAzim">Wind Direction</label>
+                <span class="ctl-val tabular-nums" id="vAzim">90 deg</span>
+              </div>
+              <input type="range" id="sAzim" min="0" max="359" value="90" step="1">
+              <div class="sub-lbl" id="azimLbl">90 deg E</div>
+            </div>
+
+            <div class="ctl">
+              <label class="ctl-lbl" for="surfSelect">Surface</label>
+              <select id="surfSelect">
+                <option value="grass">Grass</option>
+                <option value="concrete">Concrete</option>
+                <option value="hardwood">Hardwood</option>
+                <option value="sand">Sand</option>
+                <option value="ice">Ice</option>
+                <option value="water">Water</option>
+              </select>
+            </div>
+
+            <div class="btn-grid">
+              <button type="button" class="btn btn-primary" id="pauseBtn">Pause</button>
+              <button type="button" class="btn btn-secondary" id="resetBtn">Reset</button>
+            </div>
+            <div class="kbd" id="simKbd">Space = play/pause, R = reset</div>
+          </div>
+        </details>
+
+        <!-- Advanced sections collapsed by default -->
+        <details id="sec-launch">
+          <summary>Launch Velocity &amp; Spin</summary>
+          <div class="sec-body">
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sH0">Start Height Y0</label><span class="ctl-val tabular-nums" id="vH0">3.0 m</span></div><input type="range" id="sH0" min="0.2" max="20" value="3" step="0.2"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sVX">Init vX (East)</label><span class="ctl-val tabular-nums" id="vVX">0 m/s</span></div><input type="range" id="sVX" min="-60" max="60" value="0" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sVY">Init vY (Up)</label><span class="ctl-val tabular-nums" id="vVY">0 m/s</span></div><input type="range" id="sVY" min="-40" max="40" value="0" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sVZ">Init vZ (North)</label><span class="ctl-val tabular-nums" id="vVZ">0 m/s</span></div><input type="range" id="sVZ" min="-40" max="40" value="0" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sOX">Topspin wx</label><span class="ctl-val tabular-nums" id="vOX">0 r/s</span></div><input type="range" id="sOX" min="-60" max="60" value="0" step="1"><div class="sub-lbl">Negative = backspin, positive = topspin</div></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sOY">Sidespin wy</label><span class="ctl-val tabular-nums" id="vOY">0 r/s</span></div><input type="range" id="sOY" min="-60" max="60" value="0" step="1"><div class="sub-lbl">Negative = left curve, positive = right curve</div></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sOZ">Roll Spin wz</label><span class="ctl-val tabular-nums" id="vOZ">0 r/s</span></div><input type="range" id="sOZ" min="-60" max="60" value="0" step="1"></div>
+          </div>
+        </details>
+
+        <details id="sec-wind-field">
+          <summary>Wind Field Mode &amp; Seed</summary>
+          <div class="sec-body">
+            <div class="ctl"><label class="ctl-lbl" for="windModeSelect">Field Mode</label><select id="windModeSelect"></select></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sModeStrength">Mode Strength</label><span class="ctl-val tabular-nums" id="vModeStrength">35%</span></div><input type="range" id="sModeStrength" min="0" max="100" value="35" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sElev">Wind Elevation</label><span class="ctl-val tabular-nums" id="vElev">0 deg</span></div><input type="range" id="sElev" min="-45" max="45" value="0" step="1"><div class="sub-lbl" id="elevLbl">Horizontal</div></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sTurb">Turbulence</label><span class="ctl-val tabular-nums" id="vTurb">20%</span></div><input type="range" id="sTurb" min="0" max="100" value="20" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sGust">Gust Intensity</label><span class="ctl-val tabular-nums" id="vGust">30%</span></div><input type="range" id="sGust" min="0" max="100" value="30" step="1"></div>
+            <div class="ctl"><label class="ctl-lbl" for="seedInput">Flow Seed</label><input class="num-input tabular-nums" id="seedInput" type="number" value="1337" step="1"></div>
+            <div class="mini-note">Seeded flow keeps turbulence, wake modes, and particle cues reproducible.</div>
+          </div>
+        </details>
+
+        <details id="sec-chamber">
+          <summary>Chamber Dimensions &amp; Collisions</summary>
+          <div class="sec-body">
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sChamberW">Width</label><span class="ctl-val tabular-nums" id="vChamberW">240 m</span></div><input type="range" id="sChamberW" min="8" max="320" value="240" step="2"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sChamberD">Depth</label><span class="ctl-val tabular-nums" id="vChamberD">240 m</span></div><input type="range" id="sChamberD" min="8" max="320" value="240" step="2"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCeil">Ceiling Height</label><span class="ctl-val tabular-nums" id="vCeil">220 m</span></div><input type="range" id="sCeil" min="7" max="500" value="220" step="1"></div>
+            <div class="tgl-row"><span>Wall Collision</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tWallCollision" aria-label="Wall collision"></button></div>
+          </div>
+        </details>
+
+        <details class="geometry-panel" id="objectGeometryPanel" hidden>
+          <summary>Object Geometry Scaling</summary>
+          <div class="sec-body">
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sObjScaleX">Width Scale</label><span class="ctl-val tabular-nums" id="vObjScaleX">1.00x</span></div><input type="range" id="sObjScaleX" min="0.35" max="3.50" value="1.00" step="0.01"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sObjScaleY">Height Scale</label><span class="ctl-val tabular-nums" id="vObjScaleY">1.00x</span></div><input type="range" id="sObjScaleY" min="0.35" max="3.50" value="1.00" step="0.01"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sObjScaleZ">Depth Scale</label><span class="ctl-val tabular-nums" id="vObjScaleZ">1.00x</span></div><input type="range" id="sObjScaleZ" min="0.35" max="3.50" value="1.00" step="0.01"></div>
+            <button type="button" class="btn btn-secondary" id="resetObjectScaleBtn">Reset Box Size</button>
+            <div class="mini-note" id="objectScaleNote">Resize box-like objects while preserving bulk density and inertia.</div>
+          </div>
+        </details>
+
+        <details id="sec-test-mode">
+          <summary>Test Mode (Mounted)</summary>
+          <div class="sec-body">
+            <div class="tgl-row"><span>Wind Tunnel Mount</span><button type="button" class="ws-switch" role="switch" aria-checked="false" id="tMountedMode" aria-label="Wind tunnel mount"></button></div>
+            <div class="mini-note" id="testModeNote">Mounted mode holds the object fixed at launch height and rest attitude while computing aerodynamic loads.</div>
+          </div>
+        </details>
+
+        <details id="sec-environment">
+          <summary>Environment &amp; Visual Toggles</summary>
+          <div class="sec-body">
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sAlt">Altitude</label><span class="ctl-val tabular-nums" id="vAlt">0 m</span></div><input type="range" id="sAlt" min="0" max="12000" value="0" step="100"><div class="sub-lbl tabular-nums" id="rhoLbl">rho = 1.2250 kg/m³ (100% sea level)</div></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sPCount">Particle Density</label><span class="ctl-val tabular-nums" id="vPCount">320</span></div><input type="range" id="sPCount" min="0" max="900" value="320" step="10"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sPSize">Particle Size</label><span class="ctl-val tabular-nums" id="vPSize">0.13</span></div><input type="range" id="sPSize" min="0.05" max="0.40" value="0.13" step="0.01"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sTrailLen">Trail Length</label><span class="ctl-val tabular-nums" id="vTrailLen">700</span></div><input type="range" id="sTrailLen" min="100" max="1600" value="700" step="50"></div>
+            <div class="tgl-list">
+              <div class="tgl-row"><span>Gravity</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tGrav" aria-label="Gravity"></button></div>
+              <div class="tgl-row"><span>Wind Particles</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tPart" aria-label="Wind particles"></button></div>
+              <div class="tgl-row"><span>Object Trail</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tTrail" aria-label="Object trail"></button></div>
+              <div class="tgl-row"><span>Floor Bounce</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tBounce" aria-label="Floor bounce"></button></div>
+              <div class="tgl-row"><span>Force Vectors</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tForce" aria-label="Force vectors"></button></div>
+              <div class="tgl-row"><span>Magnus Effect</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tMagnus" aria-label="Magnus effect"></button></div>
+              <div class="tgl-row"><span>Rotational Dynamics</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tRotation" aria-label="Rotational dynamics"></button></div>
+              <div class="tgl-row"><span>Reynolds Cd</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tReCd" aria-label="Reynolds drag coefficient"></button></div>
+              <div class="tgl-row"><span>Spin Axis Marker</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tSpinViz" aria-label="Spin axis marker"></button></div>
+            </div>
+            <div class="mini-note">Particle cues visualize the seeded reduced-order wind field, not solved CFD streamlines.</div>
+          </div>
+        </details>
+
+        <details id="sec-physics">
+          <summary>Physics Constants &amp; Solver</summary>
+          <div class="sec-body">
+            <div class="ctl"><label class="ctl-lbl" for="solverSelect">Physics Solver</label><select id="solverSelect"></select></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sSimRate">Sim Rate</label><span class="ctl-val tabular-nums" id="vSimRate">1.00x</span></div><input type="range" id="sSimRate" min="0.10" max="2.50" value="1.00" step="0.05"></div>
+            <div class="phys-box tabular-nums">
+              <div class="pp-row"><span class="pp-l">Air density ρ</span><span class="pp-v" id="ppRho">1.2250 kg/m³</span></div>
+              <div class="pp-row"><span class="pp-l">Viscosity μ (Sutherland)</span><span class="pp-v" id="ppMu">1.810e-5 Pa·s</span></div>
+              <div class="pp-row"><span class="pp-l">Reynolds Re</span><span class="pp-v" id="ppRe">--</span></div>
+              <div class="pp-row"><span class="pp-l">Mach M</span><span class="pp-v" id="ppMach">0.000</span></div>
+              <div class="pp-row"><span class="pp-l">Drag coeff Cd</span><span class="pp-v" id="ppCd">--</span></div>
+              <div class="pp-row"><span class="pp-l">μ static</span><span class="pp-v" id="ppMs">0.350</span></div>
+              <div class="pp-row"><span class="pp-l">μ kinetic</span><span class="pp-v" id="ppMk">0.280</span></div>
+              <div class="pp-row"><span class="pp-l">μ rolling</span><span class="pp-v" id="ppMr">0.025</span></div>
+              <div class="pp-row"><span class="pp-l">Restitution e</span><span class="pp-v" id="ppCr">--</span></div>
+              <div class="pp-row"><span class="pp-l">Integrator</span><span class="pp-v" id="ppIntegrator">Semi-implicit Euler 600 Hz</span></div>
+              <div class="pp-row"><span class="pp-l">F drag</span><span class="pp-v" id="ppDragEq">0.5 ρ Cd A v²</span></div>
+              <div class="pp-row"><span class="pp-l">F magnus</span><span class="pp-v" id="ppMagnusEq">0.5 ρ Cl,M(S) A v²</span></div>
+            </div>
+          </div>
+        </details>
+
+        <details id="sec-measurements">
+          <summary>Flow Probe &amp; Measurements</summary>
+          <div class="sec-body">
+            <div class="tgl-list">
+              <div class="tgl-row"><span>Force Labels</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tForceLabels" aria-label="Force labels"></button></div>
+              <div class="tgl-row"><span>Ruler</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tRuler" aria-label="Ruler"></button></div>
+              <div class="tgl-row"><span>Impact Markers</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tImpactMarkers" aria-label="Impact markers"></button></div>
+              <div class="tgl-row"><span>Force Graph</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tGraph" aria-label="Force graph"></button></div>
+              <div class="tgl-row"><span>Compare Trails</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tCompareTrail" aria-label="Compare trails"></button></div>
+              <div class="tgl-row"><span>Flow Probe Slice</span><button type="button" class="ws-switch" role="switch" aria-checked="false" id="tFlowSlice" aria-label="Flow probe slice"></button></div>
+            </div>
+            <div class="ctl" style="margin-top:8px"><label class="ctl-lbl" for="flowSlicePlaneSelect">Slice Plane</label><select id="flowSlicePlaneSelect"></select></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sFlowSliceH">Slice Height</label><span class="ctl-val tabular-nums" id="vFlowSliceH">8.0 m</span></div><input type="range" id="sFlowSliceH" min="1" max="220" value="8" step="0.5"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sFlowSliceSpan">Slice Span</label><span class="ctl-val tabular-nums" id="vFlowSliceSpan">36 m</span></div><input type="range" id="sFlowSliceSpan" min="12" max="120" value="36" step="2"></div>
+            <button type="button" class="btn btn-secondary" id="clearImpactsBtn">Clear Markers</button>
+            <div class="report-box" id="flowSliceInfo">Probe slice off.</div>
+          </div>
+        </details>
+
+        <details id="sec-playback">
+          <summary>Playback Timeline</summary>
+          <div class="sec-body">
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="playbackScrub">Recorded Timeline</label><span class="ctl-val tabular-nums" id="playbackFrameStat">0 / 0</span></div><input type="range" id="playbackScrub" min="0" max="0" value="0" step="1"></div>
+            <div class="mini-note" id="playbackInfo">No recorded frames yet. Run the simulation to build a timeline.</div>
+            <div class="btn-grid">
+              <button type="button" class="btn btn-secondary" id="playbackEnterBtn">Enter</button>
+              <button type="button" class="btn btn-secondary" id="playbackExitBtn">Exit</button>
+              <button type="button" class="btn btn-secondary" id="playbackPrevBtn">Prev</button>
+              <button type="button" class="btn btn-secondary" id="playbackPlayBtn">Play</button>
+              <button type="button" class="btn btn-secondary" id="playbackNextBtn">Next</button>
+              <button type="button" class="btn btn-secondary" id="playbackLatestBtn">Latest</button>
+            </div>
+            <div class="kbd">Left / Right step frames. Escape exits playback.</div>
+          </div>
+        </details>
+
+        <details id="sec-sweep">
+          <summary>Parameter Sweep &amp; Compare</summary>
+          <div class="sec-body">
+            <div class="ctl"><label class="ctl-lbl" for="sweepVarSelect">Sweep Variable</label><select id="sweepVarSelect"></select></div>
+            <div class="btn-grid">
+              <div class="ctl"><label class="ctl-lbl" for="sweepStartInput">Start</label><input class="num-input tabular-nums" id="sweepStartInput" type="number" value="0" step="0.1"></div>
+              <div class="ctl"><label class="ctl-lbl" for="sweepEndInput">End</label><input class="num-input tabular-nums" id="sweepEndInput" type="number" value="40" step="0.1"></div>
+            </div>
+            <div class="ctl"><label class="ctl-lbl" for="sweepStepsInput">Steps</label><input class="num-input tabular-nums" id="sweepStepsInput" type="number" value="9" min="1" max="41" step="1"></div>
+            <div class="btn-grid">
+              <button type="button" class="btn btn-primary" id="runSweepBtn">Run Sweep</button>
+              <button type="button" class="btn btn-secondary" id="exportSweepBtn">Export CSV</button>
+            </div>
+            <div class="ctl" style="margin-top:8px"><label class="ctl-lbl" for="sweepNameInput">Save As (optional)</label><input class="num-input" id="sweepNameInput" type="text" placeholder="Auto-generated sweep name" maxlength="64"></div>
+            <div class="ctl"><label class="ctl-lbl" for="savedSweepSelect">Saved Sweeps</label><select id="savedSweepSelect"></select></div>
+            <div class="btn-grid">
+              <button type="button" class="btn btn-secondary" id="saveSweepBtn">Save Sweep</button>
+              <button type="button" class="btn btn-secondary" id="compareSweepBtn">Compare</button>
+              <button type="button" class="btn btn-secondary" id="useSavedSweepBtn">Use Saved</button>
+              <button type="button" class="btn btn-danger" id="deleteSweepBtn">Delete Saved</button>
+            </div>
+            <div class="report-box" id="experimentReport">No sweep run.</div>
+            <div class="report-box" id="experimentCompareReport">No saved comparison yet.</div>
+          </div>
+        </details>
+
+        <details id="sec-validation">
+          <summary>Validation Cases</summary>
+          <div class="sec-body">
+            <div class="ctl"><label class="ctl-lbl" for="validationSelect">Benchmark Case</label><select id="validationSelect"></select></div>
+            <button type="button" class="btn btn-primary" id="runValidationBtn">Run Validation</button>
+            <div class="report-box" id="validationReport">No validation run.</div>
+          </div>
+        </details>
+
+        <details id="sec-scenarios">
+          <summary>Scenarios &amp; Telemetry</summary>
+          <div class="sec-body">
+            <div class="ctl"><label class="ctl-lbl" for="scenarioNameInput">Scenario Name</label><input class="num-input" id="scenarioNameInput" type="text" placeholder="e.g. Crosswind test" maxlength="64"></div>
+            <div class="ctl"><label class="ctl-lbl" for="savedScenarioSelect">Saved Scenarios</label><select id="savedScenarioSelect"></select></div>
+            <div class="btn-grid">
+              <button type="button" class="btn btn-primary" id="saveScenarioBtn">Save</button>
+              <button type="button" class="btn btn-secondary" id="loadScenarioBtn">Load</button>
+              <button type="button" class="btn btn-secondary" id="exportScenarioBtn">Export</button>
+              <button type="button" class="btn btn-danger" id="deleteScenarioBtn">Delete</button>
+            </div>
+            <button type="button" class="btn btn-secondary" id="importScenarioBtn" style="margin-top:6px">Import JSON</button>
+            <hr class="sec-sep">
+            <div class="btn-grid">
+              <button type="button" class="btn btn-secondary" id="downloadCsvBtn">Export CSV</button>
+              <button type="button" class="btn btn-secondary" id="clearTelemetryBtn">Clear Data</button>
+            </div>
+            <div class="tabular-nums" id="tcount">0 data points recorded</div>
+          </div>
+        </details>
+
+        <details id="sec-camera">
+          <summary>Camera &amp; Workspace</summary>
+          <div class="sec-body">
+            <div class="tgl-row"><span>Auto Follow</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tCamFollow" aria-label="Automatic camera follow"></button></div>
+            <div class="ctl" style="margin-top:8px"><div class="ctl-row"><label class="ctl-lbl" for="sCamDist">Distance</label><span class="ctl-val tabular-nums" id="vCamDist">28.0 m</span></div><input type="range" id="sCamDist" min="4" max="120" value="28" step="0.5"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamYaw">Yaw</label><span class="ctl-val tabular-nums" id="vCamYaw">-23 deg</span></div><input type="range" id="sCamYaw" min="-180" max="180" value="-23" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamPitch">Pitch</label><span class="ctl-val tabular-nums" id="vCamPitch">49 deg</span></div><input type="range" id="sCamPitch" min="8" max="88" value="49" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sFov">Field of View</label><span class="ctl-val tabular-nums" id="vFov">52 deg</span></div><input type="range" id="sFov" min="30" max="95" value="52" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamLag">Follow Lag</label><span class="ctl-val tabular-nums" id="vCamLag">0.08</span></div><input type="range" id="sCamLag" min="0.02" max="0.25" value="0.08" step="0.01"></div>
+            <div class="btn-grid">
+              <button type="button" class="btn btn-secondary" id="resetCamBtn">Center Camera</button>
+              <button type="button" class="btn btn-secondary" id="resetLayoutBtn">Reset Layout</button>
+            </div>
+            <div class="kbd" id="camKbd">Drag = orbit, Shift+drag = pan, Follow off = WASDQE move</div>
+          </div>
+        </details>
+      </div>
+    </aside>
+
+    <div id="sidebar-resizer" aria-hidden="true"></div>
+
+    <main id="main" class="ws-main">
+      <!-- WebGL canvas inserted here by scene.js -->
+
+      <div class="ws-viewport-bar">
+        <div class="orbit-hint" id="orbitHint">Drag: orbit, Shift+drag: pan, Scroll: zoom. Axes: X East, Y Up, Z North.</div>
+        <div class="ws-overlay-toggles" role="group" aria-label="Viewport overlays">
+          <button type="button" class="ws-chip-btn" id="toggleEnergyBtn" aria-pressed="true" aria-controls="energy-panel">Energy</button>
+          <button type="button" class="ws-chip-btn" id="toggleLegendBtn" aria-pressed="true" aria-controls="legend-panel">Legend</button>
+          <button type="button" class="ws-chip-btn" id="toggleGraphBtn" aria-pressed="true" aria-controls="graphPanel">Graph</button>
+        </div>
+      </div>
+
+      <div id="overlay-stack">
+        <section id="energy-panel" aria-label="Energy state">
+          <div class="panel-cap">Energy State</div>
+          <div class="ep-row"><span class="ep-l">KE trans</span><span class="ep-v tabular-nums" id="eKet">0.000 J</span></div>
+          <div class="ep-row"><span class="ep-l">KE rot</span><span class="ep-v tabular-nums" id="eKer">0.000 J</span></div>
+          <div class="ep-row"><span class="ep-l">PE grav</span><span class="ep-v tabular-nums" id="ePe">0.000 J</span></div>
+          <div class="ep-row"><span class="ep-l">Wind ΔE</span><span class="ep-v tabular-nums" id="eWw">0.000 J</span></div>
+          <div class="ep-row"><span class="ep-l">Loss ΔE</span><span class="ep-v tabular-nums" id="eFl">0.000 J</span></div>
+        </section>
+
+        <section id="legend-panel" aria-label="Force legend">
+          <div class="legend-title">Force Legend</div>
+          <div class="legend-row"><span class="legend-chip" style="background:#0284C7"></span>Drag</div>
+          <div class="legend-row"><span class="legend-chip" style="background:#059669"></span>Lift</div>
+          <div class="legend-row"><span class="legend-chip" style="background:#C4452B"></span>Gravity</div>
+          <div class="legend-row"><span class="legend-chip" style="background:#15803D"></span>Velocity</div>
+          <div class="legend-row"><span class="legend-chip" style="background:#7C3AED"></span>Magnus</div>
+          <div class="legend-row"><span class="legend-chip" style="background:#B45309"></span>Spin Axis</div>
+        </section>
+      </div>
+
+      <section class="graph-panel" id="graphPanel" aria-label="Force history chart">
+        <div class="graph-head">
+          <div class="graph-title">Force History</div>
+          <div class="graph-meta" id="graphMeta">Live 10s</div>
+        </div>
+        <div class="graph-canvas-wrap">
+          <canvas class="graph-canvas" id="graphCanvas" width="340" height="160"></canvas>
+        </div>
+      </section>
+
+      <div id="scale-pill" class="tabular-nums">GRID: 5 m | CHAMBER 240 x 240 x 220 m</div>
+      <div class="validation-pill" id="validationPill" role="status" aria-live="polite">VALIDATION RUNNING</div>
+      <div class="measure-label tabular-nums" id="rulerLabel" style="display:none">0.0 m</div>
+      <div class="force-label" id="forceLabelDrag" style="display:none">Drag</div>
+      <div class="force-label" id="forceLabelLift" style="display:none">Lift</div>
+      <div class="force-label" id="forceLabelGrav" style="display:none">Gravity</div>
+      <div class="force-label" id="forceLabelVel" style="display:none">Velocity</div>
+      <div class="force-label" id="forceLabelMagnus" style="display:none">Magnus</div>
+      <div class="force-label" id="forceLabelSpin" style="display:none">Spin Axis</div>
+      <input id="scenarioFileInput" type="file" accept=".json,application/json" style="display:none">
+
+      <!-- Crisp white hairline-divided bottom telemetry strip -->
+      <section id="hud" aria-label="Simulation telemetry">
+        <div class="hi hi--primary"><div class="hl">Speed</div><div class="hv tabular-nums" id="hSpd">0.00 m/s</div></div>
+        <div class="hi hi--primary"><div class="hl">Height</div><div class="hv tabular-nums" id="hH">0.00 m</div></div>
+        <div class="hi hi--primary"><div class="hl">Drag</div><div class="hv tabular-nums" id="hDrag">0.000 N</div></div>
+        <div class="hi hi--primary"><div class="hl">Lift</div><div class="hv tabular-nums" id="hLift">0.000 N</div></div>
+        <div class="hi hi--primary"><div class="hl">Net Force</div><div class="hv tabular-nums" id="hNet">0.000 N</div></div>
+        <div class="hi hi--primary"><div class="hl">Time</div><div class="hv tabular-nums" id="hT">0.00 s</div></div>
+
+        <div class="hi hi--secondary"><div class="hl">Accel</div><div class="hv tabular-nums" id="hAcc">0.00 m/s²</div></div>
+        <div class="hi hi--secondary"><div class="hl">AoA</div><div class="hv tabular-nums" id="hAoA">0.0°</div></div>
+        <div class="hi hi--secondary"><div class="hl">X Pos</div><div class="hv tabular-nums" id="hX">0.00 m</div></div>
+        <div class="hi hi--secondary"><div class="hl">Z Pos</div><div class="hv tabular-nums" id="hZ">0.00 m</div></div>
+        <div class="hi hi--secondary"><div class="hl">Reynolds</div><div class="hv tabular-nums" id="hRe">--</div></div>
+        <div class="hi hi--secondary"><div class="hl">Mach</div><div class="hv tabular-nums" id="hMach">0.000</div></div>
+        <div class="hi hi--secondary"><div class="hl">Cd</div><div class="hv tabular-nums" id="hCd">--</div></div>
+        <div class="hi hi--secondary"><div class="hl">Spin</div><div class="hv tabular-nums" id="hSpin">0.00 r/s</div></div>
+        <div class="hi hi--secondary"><div class="hl">Heading</div><div class="hv tabular-nums" id="hHead">90 deg E</div></div>
+        <div class="hi hi--secondary"><div class="hl">Air ρ</div><div class="hv tabular-nums" id="hRho">1.225 kg/m³</div></div>
+
+        <button type="button" class="hud-more" id="hudMoreBtn" aria-expanded="false">More metrics</button>
+      </section>
+    </main>
+  </div>
+
+  <!-- Runtime dependencies -->
+  <script src="../src/shared/utils.js"></script>
+  <script src="../src/shared/page-transition.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js" integrity="sha384-CI3ELBVUz9XQO+97x6nwMDPosPR5XvsxW2ua7N1Xeygeh1IxtgqtCkGfQY9WWdHu" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js" integrity="sha384-brr1wFCScwAi+SbB5QEzZ6kd5yjKCrFmRuUqxbw0XQSElYZz7XPg9+lVO8jdV0yX" crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" integrity="sha384-fljlqkjWlmSFjkESkQvm77heIZpoWmXEOzlCA7kOpGUH+95Zk0yGfQieWM2q136E" crossorigin="anonymous"></script>
+  <script src="../src/sandbox/data.js"></script>
+  <script src="../src/sandbox/physics.js"></script>
+  <script src="../src/sandbox/solvers.js"></script>
+  <script src="../src/sandbox/textures.js"></script>
+  <script src="../src/sandbox/models.js"></script>
+  <script src="../src/sandbox/ui.js"></script>
+  <script src="../src/sandbox/scene.js"></script>
+  <script src="../src/sandbox/workflows.js"></script>
+  <script src="../src/sandbox/app.js"></script>
+</body>
+</html>
