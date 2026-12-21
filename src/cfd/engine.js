@@ -257,7 +257,11 @@
       if (child.material) {
         var mats = Array.isArray(child.material) ? child.material : [child.material];
         mats.forEach(function (m) {
-          if (m.map) m.map.dispose();
+          ['map', 'normalMap', 'roughnessMap', 'metalnessMap'].forEach(function (slot) {
+            if (m[slot] && (!m[slot].userData || !m[slot].userData.cachedTexture) && typeof m[slot].dispose === 'function') {
+              m[slot].dispose();
+            }
+          });
           m.dispose();
         });
       }
@@ -1162,7 +1166,7 @@
         geo.setAttribute('position', new THREE.BufferAttribute(new Float32Array(cd.positions), 3));
         geo.setIndex(new THREE.BufferAttribute(new Int32Array(cd.indices), 1));
         geo.computeVertexNormals();
-        var mat = new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.45, metalness: 0.25 });
+        var mat = createWindTunnelMaterial();
         state.mesh.customData = cd;
         state.mesh.customName = cd.name || engine.mesh.customName || 'Custom Mesh';
         updateActiveMesh(new THREE.Mesh(geo, mat), state.mesh.customName, true);
@@ -1268,6 +1272,9 @@
 
     state.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     state.renderer.setSize(Math.max(1, viewport.clientWidth), Math.max(1, viewport.clientHeight), false);
+    state.renderer.outputEncoding = THREE.sRGBEncoding;
+    state.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    state.renderer.toneMappingExposure = 0.95;
     viewport.appendChild(state.renderer.domElement);
 
     state.renderer.domElement.addEventListener('webglcontextlost', function (e) {
@@ -1283,6 +1290,7 @@
       state.gpuReady = true;
       var errEl = $('gpu-error-overlay');
       if (errEl) errEl.style.display = 'none';
+      loadCfdEnvironment();
       updateGPUStatus('ready', 'WebGL restored');
     });
 
@@ -1299,13 +1307,15 @@
       updateCamera();
     }
 
-    state.scene.add(new THREE.AmbientLight(0xdbeafe, 0.55));
-    var keyLight = new THREE.DirectionalLight(0xffffff, 1.0);
-    keyLight.position.set(6, 10, 7);
+    state.scene.add(new THREE.HemisphereLight(0xdce8f5, 0x161c24, 0.52));
+    var keyLight = new THREE.DirectionalLight(0xfff6ec, 1.15);
+    keyLight.position.set(7, 11, 8);
     state.scene.add(keyLight);
-    var fillLight = new THREE.DirectionalLight(0xfed7aa, 0.35);
-    fillLight.position.set(-6, -4, -5);
+    var fillLight = new THREE.DirectionalLight(0xa3c4e8, 0.42);
+    fillLight.position.set(-7, -3, -6);
     state.scene.add(fillLight);
+
+    loadCfdEnvironment();
 
     var grid = new THREE.GridHelper(18, 36, 0x2a3441, 0x1e2631);
     grid.position.y = -state.domain.y / 2;
@@ -1355,9 +1365,9 @@
   }
 
   function buildAhmedBody() {
-    // Standard 25° slant fastback Ahmed body proportions (length 2.0 m, height 0.56 m, width 0.78 m)
-    var L = 2.0;
-    var H = 0.56;
+    var bevel = 0.012;
+    var L = 2.0 - bevel * 2;
+    var H = 0.56 - bevel * 2;
     var slantLen = 0.42;
     var slantAngle = (25 * Math.PI) / 180;
     var dropY = slantLen * Math.sin(slantAngle);
@@ -1366,7 +1376,7 @@
     var x1 = L / 2;
     var y0 = -H / 2;
     var y1 = H / 2;
-    var noseR = 0.22;
+    var noseR = 0.21;
 
     var profile = new THREE.Shape();
     profile.moveTo(x0 + noseR, y0);
@@ -1379,15 +1389,79 @@
     profile.quadraticCurveTo(x0, y0, x0 + noseR, y0);
     profile.closePath();
 
-    var geo = new THREE.ExtrudeGeometry(profile, { depth: 0.78, curveSegments: 16, bevelEnabled: false });
+    var geo = new THREE.ExtrudeGeometry(profile, {
+      depth: 0.78 - bevel * 2,
+      curveSegments: 16,
+      bevelEnabled: true,
+      bevelThickness: bevel,
+      bevelSize: bevel,
+      bevelSegments: 2
+    });
     geo.center();
     return geo;
   }
 
+  var _cfdHdrRT = null;
+  var _cfdMetalNor = null;
+  var _cfdMetalRough = null;
+
+  function cfdAssetUrl(relPath) {
+    if (root.WindSimUtils && typeof root.WindSimUtils.assetUrl === 'function') {
+      return root.WindSimUtils.assetUrl(relPath);
+    }
+    return '../assets/' + relPath;
+  }
+
+  function loadCfdEnvironment() {
+    if (!state.renderer || !state.scene || !THREE.RGBELoader || !THREE.PMREMGenerator) return;
+    var pmrem = new THREE.PMREMGenerator(state.renderer);
+    pmrem.compileEquirectangularShader();
+    new THREE.RGBELoader().load(
+      cfdAssetUrl('studio_small_09_1k.hdr'),
+      function (rawHdr) {
+        var rt = pmrem.fromEquirectangular(rawHdr);
+        rawHdr.dispose();
+        pmrem.dispose();
+        if (_cfdHdrRT && typeof _cfdHdrRT.dispose === 'function') _cfdHdrRT.dispose();
+        _cfdHdrRT = rt;
+        state.scene.environment = rt.texture;
+      },
+      undefined,
+      function () {
+        pmrem.dispose();
+      }
+    );
+  }
+
+  function createWindTunnelMaterial() {
+    if (!_cfdMetalNor && typeof THREE.TextureLoader === 'function') {
+      var loader = new THREE.TextureLoader();
+      _cfdMetalNor = loader.load(cfdAssetUrl('textures/cfd_metal_nor.jpg'));
+      _cfdMetalNor.wrapS = THREE.RepeatWrapping;
+      _cfdMetalNor.wrapT = THREE.RepeatWrapping;
+      _cfdMetalNor.repeat.set(3, 3);
+      _cfdMetalNor.userData = { cachedTexture: true };
+      _cfdMetalRough = loader.load(cfdAssetUrl('textures/cfd_metal_rough.jpg'));
+      _cfdMetalRough.wrapS = THREE.RepeatWrapping;
+      _cfdMetalRough.wrapT = THREE.RepeatWrapping;
+      _cfdMetalRough.repeat.set(3, 3);
+      _cfdMetalRough.userData = { cachedTexture: true };
+    }
+    return new THREE.MeshStandardMaterial({
+      color: 0x8d9aa8,
+      roughness: 0.65,
+      metalness: 0.76,
+      normalMap: _cfdMetalNor,
+      normalScale: new THREE.Vector2(0.65, 0.65),
+      roughnessMap: _cfdMetalRough,
+      envMapIntensity: 1.35
+    });
+  }
+
   var MESHES = {
-    sphere: { label: 'Sphere', build: function () { return new THREE.SphereGeometry(0.6, 32, 24); }, meta: 'r=0.6 m' },
+    sphere: { label: 'Sphere', build: function () { return new THREE.SphereGeometry(0.6, 48, 36); }, meta: 'r=0.6 m' },
     cube: { label: 'Cube', build: function () { return new THREE.BoxGeometry(1, 1, 1, 4, 4, 4); }, meta: '1×1×1 m' },
-    cylinder: { label: 'Cylinder', build: function () { return new THREE.CylinderGeometry(0.4, 0.4, 1.2, 32); }, meta: 'r=0.4 m, h=1.2 m' },
+    cylinder: { label: 'Cylinder', build: function () { return new THREE.CylinderGeometry(0.4, 0.4, 1.2, 48); }, meta: 'r=0.4 m, h=1.2 m' },
     airfoil: { label: 'NACA 0012', build: function () { return buildNaca0012(10); }, meta: 'chord=2.0 m, 10° AoA' },
     car: { label: 'Ahmed Body', build: function () { return buildAhmedBody(); }, meta: '25° fastback, 2.0×0.56×0.78 m' }
   };
@@ -1414,7 +1488,7 @@
     var built = def.build();
     state.mesh.object = new THREE.Mesh(
       built,
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.42, metalness: 0.28 })
+      createWindTunnelMaterial()
     );
     state.mesh.object.renderOrder = 0;
     state.scene.add(state.mesh.object);
@@ -1569,7 +1643,7 @@
 
     var meshObj = new THREE.Mesh(
       geometry,
-      new THREE.MeshStandardMaterial({ color: 0x94a3b8, roughness: 0.42, metalness: 0.28 })
+      createWindTunnelMaterial()
     );
     updateActiveMesh(meshObj, name, false);
     toast('Loaded custom mesh: ' + name, 'ok');

@@ -431,12 +431,12 @@
   };
 
   const SURFACES = {
-    grass: { label: 'Grass', mu_s: 0.35, mu_k: 0.28, mu_r: 0.025, cr: 0.55, tint: 0x151d1e, accent: 0x36515a },
-    concrete: { label: 'Concrete', mu_s: 0.65, mu_k: 0.55, mu_r: 0.008, cr: 0.72, tint: 0x2d3139, accent: 0x6b7280 },
-    hardwood: { label: 'Hardwood', mu_s: 0.55, mu_k: 0.48, mu_r: 0.010, cr: 0.76, tint: 0x4b2f1f, accent: 0xa46a3f },
-    sand: { label: 'Sand', mu_s: 0.45, mu_k: 0.35, mu_r: 0.050, cr: 0.20, tint: 0x5c4724, accent: 0xc8a96d },
-    ice: { label: 'Ice', mu_s: 0.08, mu_k: 0.05, mu_r: 0.003, cr: 0.42, tint: 0x123047, accent: 0x84ccff },
-    water: { label: 'Water', mu_s: 0.20, mu_k: 0.15, mu_r: 0.040, cr: 0.10, tint: 0x0b2740, accent: 0x4ab3ff }
+    grass: { label: 'Grass', mu_s: 0.35, mu_k: 0.28, mu_r: 0.025, cr: 0.55, tint: 0x3f6e33, accent: 0x629448 },
+    concrete: { label: 'Concrete', mu_s: 0.65, mu_k: 0.55, mu_r: 0.008, cr: 0.72, tint: 0x7c7b77, accent: 0x9c9a94 },
+    hardwood: { label: 'Hardwood', mu_s: 0.55, mu_k: 0.48, mu_r: 0.010, cr: 0.76, tint: 0x8f6239, accent: 0xb98552 },
+    sand: { label: 'Sand', mu_s: 0.45, mu_k: 0.35, mu_r: 0.050, cr: 0.20, tint: 0xb89c6f, accent: 0xd9c298 },
+    ice: { label: 'Ice', mu_s: 0.08, mu_k: 0.05, mu_r: 0.003, cr: 0.42, tint: 0xa9c9d9, accent: 0xdff2fc },
+    water: { label: 'Water', mu_s: 0.20, mu_k: 0.15, mu_r: 0.040, cr: 0.10, tint: 0x164a6c, accent: 0x4592bd }
   };
 
   const PRESETS = {

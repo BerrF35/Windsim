@@ -75,26 +75,53 @@
     var lastTrailStamp = '';
     var lastCompareStamp = '';
     var hdrEnvTexture = null;
+    var currentSurfaceTile = T.SURFACE_WORLD_TILE;
+    var waterDriftX = 0;
+    var waterDriftZ = 0;
 
     var vpWidth = Math.max(1, app.render.mainEl.clientWidth || 800);
     var vpHeight = Math.max(1, app.render.mainEl.clientHeight || 600);
+
+    function markDirty() {
+      app.render.dirty = true;
+    }
 
     function setObjectVisual() {
       if (app.render.activeModel) {
         app.render.objectPivot.remove(app.render.activeModel);
         M.disposeObjectVisual(app.render.activeModel);
       }
-      app.render.activeModel = M.buildObjectVisual(currentDef());
+      app.render.activeModel = M.buildObjectVisual(currentDef(), markDirty);
       app.render.objectPivot.add(app.render.activeModel);
       app.render.dirty = true;
     }
 
     function refreshSurface() {
+      var pbr = T.getSurfacePBR ? T.getSurfacePBR(app.cfg.surfKey, markDirty) : null;
       var props = T.surfaceMaterialProps(app.cfg.surfKey);
-      app.render.groundMat.map = T.getSurfaceTexture(app.cfg.surfKey);
-      app.render.groundMat.roughness = props.roughness;
-      app.render.groundMat.metalness = props.metalness;
+      if (pbr) {
+        currentSurfaceTile = pbr.tileSize || T.SURFACE_WORLD_TILE;
+        app.render.groundMat.map = pbr.map;
+        app.render.groundMat.normalMap = pbr.normalMap || null;
+        app.render.groundMat.roughnessMap = pbr.roughnessMap || null;
+        if (!app.render.groundMat.normalScale) {
+          app.render.groundMat.normalScale = new THREE.Vector2(pbr.normalScale, pbr.normalScale);
+        } else {
+          app.render.groundMat.normalScale.set(pbr.normalScale, pbr.normalScale);
+        }
+        app.render.groundMat.roughness = pbr.roughness;
+        app.render.groundMat.metalness = pbr.metalness;
+        app.render.groundMat.envMapIntensity = pbr.envMapIntensity != null ? pbr.envMapIntensity : 0.8;
+      } else {
+        currentSurfaceTile = T.SURFACE_WORLD_TILE;
+        app.render.groundMat.map = T.getSurfaceTexture(app.cfg.surfKey);
+        app.render.groundMat.normalMap = null;
+        app.render.groundMat.roughnessMap = null;
+        app.render.groundMat.roughness = props.roughness;
+        app.render.groundMat.metalness = props.metalness;
+      }
       app.render.groundMat.needsUpdate = true;
+      updateGround();
       app.render.dirty = true;
     }
 
@@ -104,8 +131,29 @@
       var gx = Math.round(body.pos.x / D.FLOOR_STEP) * D.FLOOR_STEP;
       var gz = Math.round(body.pos.z / D.FLOOR_STEP) * D.FLOOR_STEP;
       app.render.groundGroup.position.set(gx, 0, gz);
+
+      var tile = currentSurfaceTile || T.SURFACE_WORLD_TILE;
+      var ox = gx / tile;
+      var oz = -gz / tile;
+      if (app.cfg.surfKey === 'water') {
+        var t = (app.state && app.state.time) || 0;
+        var azRad = ((app.cfg.wind && app.cfg.wind.azim) || 90) * Math.PI / 180;
+        var spd = 0.08 + Math.min(0.45, ((app.cfg.wind && app.cfg.wind.speed) || 10) * 0.012);
+        waterDriftX = Math.sin(azRad) * t * spd;
+        waterDriftZ = -Math.cos(azRad) * t * spd;
+      } else {
+        waterDriftX = 0;
+        waterDriftZ = 0;
+      }
+
       if (app.render.groundMat.map) {
-        app.render.groundMat.map.offset.set(gx / T.SURFACE_WORLD_TILE, -gz / T.SURFACE_WORLD_TILE);
+        app.render.groundMat.map.offset.set(ox + waterDriftX * 0.35, oz + waterDriftZ * 0.35);
+      }
+      if (app.render.groundMat.normalMap) {
+        app.render.groundMat.normalMap.offset.set(ox + waterDriftX, oz + waterDriftZ);
+      }
+      if (app.render.groundMat.roughnessMap) {
+        app.render.groundMat.roughnessMap.offset.set(ox, oz);
       }
       if (app.render.groundOverlayMat.map) {
         app.render.groundOverlayMat.map.offset.set(gx / T.GRID_WORLD_TILE, -gz / T.GRID_WORLD_TILE);
@@ -193,7 +241,7 @@
       render.renderer.setSize(vpWidth, vpHeight);
       render.renderer.outputEncoding = THREE.sRGBEncoding;
       render.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      render.renderer.toneMappingExposure = 0.92;
+      render.renderer.toneMappingExposure = 0.90;
       render.renderer.shadowMap.enabled = true;
       render.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       render.mainEl.insertBefore(render.renderer.domElement, render.mainEl.firstChild);
@@ -222,8 +270,8 @@
         render.dirty = true;
       });
 
-      var ambient = new THREE.AmbientLight(0x1f2c38, 1.25);
-      var dir = new THREE.DirectionalLight(0xeef3f8, 1.22);
+      var ambient = new THREE.AmbientLight(0x3a4858, 0.36);
+      var dir = new THREE.DirectionalLight(0xfff6e9, 1.28);
       dir.position.set(26, 38, 20);
       dir.castShadow = true;
       dir.shadow.mapSize.width = 2048;
@@ -236,10 +284,10 @@
       dir.shadow.camera.far = 180;
       dir.shadow.bias = -0.0004;
       dir.shadow.normalBias = 0.02;
-      var hemi = new THREE.HemisphereLight(0x5b7083, 0x0b0f14, 0.62);
-      var rim = new THREE.DirectionalLight(0x90afc9, 0.58);
-      var fill = new THREE.PointLight(0x6f93b2, 0.24, 140);
-      var point = new THREE.PointLight(0x89bad8, 0.48, 56);
+      var hemi = new THREE.HemisphereLight(0xdce8f5, 0x383d44, 0.56);
+      var rim = new THREE.DirectionalLight(0xb8d4f0, 0.42);
+      var fill = new THREE.PointLight(0x9ec5e6, 0.18, 140);
+      var point = new THREE.PointLight(0xffe8cc, 0.22, 56);
       render.scene.add(ambient, dir, dir.target, hemi, rim, fill, point, new THREE.AxesHelper(4));
       render.lights = { ambient: ambient, dir: dir, hemi: hemi, rim: rim, fill: fill, point: point };
 
@@ -249,14 +297,24 @@
       render.scene.add(render.objectPivot);
 
       render.groundGroup = new THREE.Group();
-      render.groundMat = new THREE.MeshStandardMaterial(
-        Object.assign({ color: 0xffffff, map: T.getSurfaceTexture(app.cfg.surfKey) }, T.surfaceMaterialProps(app.cfg.surfKey))
-      );
+      var initPbr = T.getSurfacePBR ? T.getSurfacePBR(app.cfg.surfKey, markDirty) : null;
+      currentSurfaceTile = (initPbr && initPbr.tileSize) || T.SURFACE_WORLD_TILE;
+      var initProps = T.surfaceMaterialProps(app.cfg.surfKey);
+      render.groundMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        map: initPbr ? initPbr.map : T.getSurfaceTexture(app.cfg.surfKey),
+        normalMap: initPbr ? initPbr.normalMap : null,
+        normalScale: new THREE.Vector2(initProps.normalScale || 1, initProps.normalScale || 1),
+        roughnessMap: initPbr ? initPbr.roughnessMap : null,
+        roughness: initProps.roughness,
+        metalness: initProps.metalness,
+        envMapIntensity: initProps.envMapIntensity != null ? initProps.envMapIntensity : 0.8
+      });
       render.groundOverlayMat = new THREE.MeshBasicMaterial({
         color: 0xffffff,
         map: T.getGridOverlayTexture(),
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.14,
         depthWrite: false,
         polygonOffset: true,
         polygonOffsetFactor: -1,
@@ -887,11 +945,11 @@
       if (!body) return;
       var windBlend = clamp(app.render.bodyWind.length() / 60, 0, 1);
       var speedBlend = clamp(lengthVec3(body.vel) / 26, 0, 1);
-      app.render.lights.dir.intensity = 1.10 + windBlend * 0.28;
-      app.render.lights.hemi.intensity = 0.56 + windBlend * 0.12;
-      app.render.lights.rim.intensity = 0.60 + speedBlend * 0.28;
-      app.render.lights.fill.intensity = 0.32 + speedBlend * 0.14;
-      app.render.lights.point.intensity = 0.46 + windBlend * 0.20 + speedBlend * 0.10;
+      app.render.lights.dir.intensity = 1.22 + windBlend * 0.18;
+      app.render.lights.hemi.intensity = 0.54 + windBlend * 0.08;
+      app.render.lights.rim.intensity = 0.38 + speedBlend * 0.18;
+      app.render.lights.fill.intensity = 0.16 + speedBlend * 0.08;
+      app.render.lights.point.intensity = 0.20 + windBlend * 0.10 + speedBlend * 0.06;
 
       // Move directional shadow frustum with body (texel-snapped to eliminate shadow shimmer)
       var texelSnap = 56 / 2048;
