@@ -843,7 +843,11 @@
     if (UI.syncFlowProbeInfo) UI.syncFlowProbeInfo(app);
     UI.syncValidationUi(app, displayTime());
     UI.syncStatus(app);
-    app.render.renderer.render(app.render.scene, app.render.camera);
+    if (app.render.pipeline) {
+      app.render.pipeline.render();
+    } else {
+      app.render.renderer.render(app.render.scene, app.render.camera);
+    }
     // Keep rendering smoothly while paused until camera springs finish settling!
     app.render.dirty = !!(app.isCameraSettling && app.isCameraSettling());
   }

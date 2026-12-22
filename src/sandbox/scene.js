@@ -215,35 +215,19 @@
 
     function loadEnvironment() {
       var render = app.render;
-      if (!THREE.RGBELoader || !THREE.PMREMGenerator || !render.renderer) return;
-      var hdrUrl = U && typeof U.assetUrl === 'function'
-        ? U.assetUrl('studio_small_09_1k.hdr')
-        : '../assets/studio_small_09_1k.hdr';
-      var pmrem = new THREE.PMREMGenerator(render.renderer);
-      pmrem.compileEquirectangularShader();
-      new THREE.RGBELoader().load(
-        hdrUrl,
-        function (rawHdr) {
-          if (render.disposed) {
-            rawHdr.dispose();
-            pmrem.dispose();
-            return;
-          }
-          var envRT = pmrem.fromEquirectangular(rawHdr);
-          rawHdr.dispose();
-          pmrem.dispose();
+      if (!render.renderer) return;
+      // Bake real physical outdoor Preetham Sky into PMREM IBL (replaces indoor studio HDRI mismatch!)
+      if (envApi && typeof envApi.bakeOutdoorIBL === 'function') {
+        var nextRT = envApi.bakeOutdoorIBL(render.renderer);
+        if (nextRT) {
           if (hdrEnvTexture && typeof hdrEnvTexture.dispose === 'function') {
             hdrEnvTexture.dispose();
           }
-          hdrEnvTexture = envRT;
-          render.scene.environment = envRT.texture;
+          hdrEnvTexture = nextRT;
           render.dirty = true;
-        },
-        undefined,
-        function () {
-          pmrem.dispose();
+          return;
         }
-      );
+      }
     }
 
     function resizeRenderer() {
@@ -252,6 +236,9 @@
       app.render.renderer.setSize(vpWidth, vpHeight);
       app.render.camera.aspect = vpWidth / vpHeight;
       app.render.camera.updateProjectionMatrix();
+      if (app.render.pipeline) {
+        app.render.pipeline.setSize(vpWidth, vpHeight);
+      }
       lastScaleBarStamp = '';
       app.render.dirty = true;
     }
@@ -263,12 +250,12 @@
       vpWidth = Math.max(1, render.mainEl.clientWidth || 800);
       vpHeight = Math.max(1, render.mainEl.clientHeight || 600);
       render.camera = new THREE.PerspectiveCamera(app.cfg.camera.fov, vpWidth / vpHeight, 0.02, 3000);
-      render.renderer = new THREE.WebGLRenderer({ antialias: true });
+      render.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', preserveDrawingBuffer: true });
       render.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
       render.renderer.setSize(vpWidth, vpHeight);
-      render.renderer.outputEncoding = THREE.sRGBEncoding;
-      render.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      render.renderer.toneMappingExposure = 0.90;
+      render.renderer.outputColorSpace = THREE.SRGBColorSpace;
+      render.renderer.toneMapping = THREE.AgXToneMapping;
+      render.renderer.toneMappingExposure = 1.02;
       render.renderer.shadowMap.enabled = true;
       render.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       render.mainEl.insertBefore(render.renderer.domElement, render.mainEl.firstChild);
@@ -290,8 +277,9 @@
         render.dirty = true;
       });
 
-      var ambient = new THREE.AmbientLight(0x526478, 0.34);
-      var dir = new THREE.DirectionalLight(0xfff6e9, 1.32);
+      // Calibrated Three.js r188 physical daylight intensities (sun + sky hemisphere + soft bounce)
+      var ambient = new THREE.AmbientLight(0x6d8199, 0.42);
+      var dir = new THREE.DirectionalLight(0xfff5e4, 2.75);
       dir.position.set(26, 38, 20);
       dir.castShadow = true;
       dir.shadow.mapSize.width = 2048;
@@ -303,15 +291,13 @@
       dir.shadow.camera.near = 0.5;
       dir.shadow.camera.far = 220;
       dir.shadow.bias = -0.0003;
-      dir.shadow.normalBias = 0.005;
-      var hemi = new THREE.HemisphereLight(0xcfe4fa, 0x484d46, 0.62);
-      var rim = new THREE.DirectionalLight(0xb8d4f0, 0.38);
-      var fill = new THREE.PointLight(0x9ec5e6, 0.16, 140);
-      var point = new THREE.PointLight(0xffe8cc, 0.18, 56);
+      dir.shadow.normalBias = 0.006;
+      var hemi = new THREE.HemisphereLight(0xcbe3ff, 0x4f5a4a, 1.15);
+      var rim = new THREE.DirectionalLight(0xb8d4f0, 0.72);
+      var fill = new THREE.PointLight(0x9ec5e6, 2.5, 140, 2);
+      var point = new THREE.PointLight(0xffe8cc, 1.8, 56, 2);
       render.scene.add(ambient, dir, dir.target, hemi, rim, fill, point);
       render.lights = { ambient: ambient, dir: dir, hemi: hemi, rim: rim, fill: fill, point: point };
-
-      loadEnvironment();
 
       render.objectPivot = new THREE.Group();
       render.scene.add(render.objectPivot);
@@ -328,7 +314,7 @@
         roughnessMap: initPbr ? initPbr.roughnessMap : null,
         roughness: initProps.roughness,
         metalness: initProps.metalness,
-        envMapIntensity: initProps.envMapIntensity != null ? initProps.envMapIntensity : 0.8
+        envMapIntensity: initProps.envMapIntensity != null ? initProps.envMapIntensity : 0.95
       });
       var ground = new THREE.Mesh(new THREE.PlaneGeometry(D.FLOOR_SIZE, D.FLOOR_SIZE), render.groundMat);
       ground.rotation.x = -Math.PI / 2;
@@ -339,6 +325,18 @@
       if (Env && typeof Env.install === 'function') {
         envApi = Env.install(render.scene, render.groundGroup);
         envApi.updateSurfaceTheme(app.cfg.surfKey);
+      }
+
+      loadEnvironment();
+
+      // Attach HDR GTAO + AgX + SMAA post-processing pipeline when available
+      if (root.WindSimRenderPipeline && typeof root.WindSimRenderPipeline.createRenderPipeline === 'function') {
+        render.pipeline = root.WindSimRenderPipeline.createRenderPipeline(
+          render.renderer,
+          render.scene,
+          render.camera,
+          { quality: 'high', gtaoRadius: 0.48, gtaoIntensity: 0.62 }
+        );
       }
 
       render.chamberGroup = new THREE.Group();
@@ -1312,11 +1310,11 @@
       var bPos = bodyRenderPos(body);
       var windBlend = clamp(app.render.bodyWind.length() / 60, 0, 1);
       var speedBlend = clamp(lengthVec3(body.vel) / 26, 0, 1);
-      app.render.lights.dir.intensity = 1.24 + windBlend * 0.16;
-      app.render.lights.hemi.intensity = 0.58 + windBlend * 0.08;
-      app.render.lights.rim.intensity = 0.36 + speedBlend * 0.16;
-      app.render.lights.fill.intensity = 0.16 + speedBlend * 0.06;
-      app.render.lights.point.intensity = 0.16 + windBlend * 0.08;
+      app.render.lights.dir.intensity = 2.65 + windBlend * 0.25;
+      app.render.lights.hemi.intensity = 1.12 + windBlend * 0.12;
+      app.render.lights.rim.intensity = 0.68 + speedBlend * 0.22;
+      app.render.lights.fill.intensity = 2.4 + speedBlend * 0.8;
+      app.render.lights.point.intensity = 1.6 + windBlend * 0.6;
 
       // Adaptive shadow frustum scaled to camera distance (razor-sharp on 4 cm balls, full coverage on long flights)
       var shadowHalf = clamp(lastCamDistance * 0.72, 1.2, 46);
@@ -1505,6 +1503,10 @@
             });
           }
         });
+      }
+      if (render.pipeline && typeof render.pipeline.dispose === 'function') {
+        render.pipeline.dispose();
+        render.pipeline = null;
       }
       if (render.renderer && typeof render.renderer.dispose === 'function') {
         render.renderer.dispose();

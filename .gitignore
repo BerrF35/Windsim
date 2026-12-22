@@ -8,6 +8,7 @@ playwright-report/
 test-results/
 .playwright-mcp/
 node_modules/
+dist/
 coverage/
 *.lcov
 tests/output/

@@ -1273,3 +1273,194 @@ dialog.cfd-modal::backdrop {
     height: 22px;
   }
 }
+
+
+/* =====================================================================
+   WindSim v3.0 — Browser CAE Additions (Composable Layers, Drag Split,
+   Chart Tabs, Parametric Grid, and 3D Cursor Probe HUD)
+   ===================================================================== */
+
+.cfd-mesh-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.cfd-mesh-grid .cfd-mesh-item {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: 8px 10px;
+}
+
+.cfd-subbox {
+  padding: 8px 10px;
+  margin-bottom: 8px;
+  background: var(--ws-surf);
+  border: 1px solid var(--ws-border);
+  border-radius: var(--ws-radius-sm);
+}
+
+.cfd-row-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.cfd-sep {
+  border: 0;
+  border-top: 1px solid var(--ws-border);
+  margin: 10px 0;
+}
+
+/* Pressure vs Viscous Skin-Friction Split Bar */
+.cfd-split-wrap {
+  margin: 10px 0;
+}
+
+.cfd-split-labels {
+  display: flex;
+  justify-content: space-between;
+  font-size: 11px;
+  color: var(--ws-ink-secondary);
+  margin-bottom: 4px;
+}
+
+.cfd-split-track {
+  height: 7px;
+  border-radius: 999px;
+  background: #0284C7;
+  overflow: hidden;
+  border: 1px solid rgba(24, 20, 18, 0.1);
+}
+
+.cfd-split-pressure {
+  height: 100%;
+  background: var(--ws-accent);
+  transition: width 160ms var(--ws-ease-out);
+}
+
+/* Multi-Plot Tab Strip */
+.cfd-chart-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 6px;
+}
+
+.cfd-mini-btn {
+  padding: 2px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--ws-border-strong);
+  border-radius: 4px;
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  cursor: pointer;
+}
+
+.cfd-mini-btn:hover {
+  background: var(--ws-surf-alt);
+}
+
+.cfd-chart-tabs {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 3px;
+  margin-bottom: 6px;
+}
+
+.cfd-chart-tab {
+  padding: 5px 2px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--ws-border);
+  border-radius: 5px;
+  background: var(--ws-surf);
+  color: var(--ws-ink-secondary);
+  cursor: pointer;
+  transition: background 120ms, color 120ms, border-color 120ms;
+}
+
+.cfd-chart-tab:hover {
+  background: var(--ws-surf-alt);
+  color: var(--ws-ink);
+}
+
+.cfd-chart-tab.is-active {
+  background: var(--ws-accent);
+  border-color: var(--ws-accent);
+  color: #FFFFFF;
+}
+
+.cfd-conv-canvas {
+  width: 100%;
+  height: 164px;
+  display: block;
+  border-radius: var(--ws-radius-sm);
+  border: 1px solid var(--ws-border);
+}
+
+/* Floating 3D Cursor Probe HUD */
+.cfd-probe-hud {
+  position: absolute;
+  z-index: 15;
+  pointer-events: none;
+  min-width: 196px;
+  padding: 8px 10px;
+  border-radius: var(--ws-radius-sm);
+  background: rgba(17, 21, 27, 0.92);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  color: #F3F4F6;
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  line-height: 1.5;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+}
+
+.cfd-probe-pos {
+  color: #E8715A;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.cfd-log-row {
+  font-family: var(--ws-font-mono);
+  font-size: 10.5px;
+  line-height: 1.45;
+  padding: 3px 0;
+  border-bottom: 1px solid var(--ws-border);
+  color: var(--ws-ink-secondary);
+}
+
+.cfd-log-row span {
+  color: var(--ws-ink-muted);
+  margin-right: 4px;
+}
+
+.cfd-log-ok { color: var(--ws-ok); }
+.cfd-log-err { color: var(--ws-err); }
+
+/* Keep composable layer toolbar neat across tablet/mobile */
+.cfd-viz-bar {
+  flex-wrap: wrap;
+  max-width: calc(100% - 260px);
+  justify-content: center;
+}
+
+@media (max-width: 1080px) {
+  .cfd-viz-bar {
+    max-width: calc(100% - 24px);
+    top: auto;
+    bottom: 12px;
+    left: 12px;
+    transform: none;
+  }
+}
+
+/* Calm static semantic status tones (zero pulsing dots) */
+.cfd-status-dot[data-tone="ready"] { background: var(--ws-ok); }
+.cfd-status-dot[data-tone="running"] { background: var(--ws-accent); }
+.cfd-status-dot[data-tone="busy"] { background: var(--ws-warn); }
+.cfd-status-dot[data-tone="error"] { background: var(--ws-err); }

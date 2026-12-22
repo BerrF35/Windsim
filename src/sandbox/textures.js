@@ -150,7 +150,7 @@
         // Silent graceful fallback to material color if asset unavailable offline
       }
     );
-    tex.encoding = options.srgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    tex.colorSpace = options.srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.wrapS = THREE.RepeatWrapping;
     tex.wrapT = THREE.RepeatWrapping;
     tex.anisotropy = maxAniso();
@@ -171,7 +171,7 @@
 
   function wrapCanvasTexture(canvas, isSrgb, wrapRepeat) {
     var tex = new THREE.CanvasTexture(canvas);
-    tex.encoding = isSrgb ? THREE.sRGBEncoding : THREE.LinearEncoding;
+    tex.colorSpace = isSrgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     tex.anisotropy = maxAniso();
     if (wrapRepeat) {
       tex.wrapS = THREE.RepeatWrapping;

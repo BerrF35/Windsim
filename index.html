@@ -76,14 +76,13 @@
           CFD <br><span class="title-accent">Laboratory</span>
         </h2>
         <p class="panel-body">
-          CPU-based D3Q19 Lattice Boltzmann solver with Web Worker execution, isotropic domain voxelization, and WebGL field slicing.
+          WebGPU D3Q27 Cumulant LBM solver with WALE + WMLES turbulence, Bouzidi curved walls, STEP/IGES CAD import, and Ansys-grade post-processing.
         </p>
         <span class="cta">Open CFD Lab</span>
       </div>
     </a>
   </main>
 
-  <script src="./src/shared/page-transition.js"></script>
-  <script src="./src/shared/entry-launcher.js"></script>
+  <script type="module" src="./src/shared/entry-main.mjs"></script>
 </body>
 </html>

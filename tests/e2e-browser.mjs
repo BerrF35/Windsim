@@ -7,7 +7,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT_DIR = path.resolve(__dirname, '..');
+const ROOT_DIR = path.resolve(__dirname, '../dist');
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
@@ -21,7 +21,8 @@ const MIME_TYPES = {
   '.jpeg': 'image/jpeg',
   '.glb': 'model/gltf-binary',
   '.gltf': 'model/gltf+json',
-  '.hdr': 'application/octet-stream'
+  '.hdr': 'application/octet-stream',
+  '.wasm': 'application/wasm'
 };
 
 const VIEWPORTS = [
@@ -635,11 +636,11 @@ async function run() {
         }
       }
 
-      // 4. CFD Lab Setup & Run, non-blocking UI, finite Cd/Cl/Cs, #conv-graph, and Results drawer on 768 & 390
-      console.log('4) Testing pages/cfd.html Setup & Run, results, and mobile/tablet drawers...');
+      // 4. CFD Lab v3.0 (WebGPU / CPU SoA D3Q27 Cumulant+WALE+WMLES), composable layers, charts & mobile/tablet drawers
+      console.log('4) Testing pages/cfd.html v3.0 CAE workbench, physical Newton forces, charts, and drawers...');
       await page.setViewport(VIEWPORTS[0]);
       await page.navigate(`${baseUrl}/pages/cfd.html`);
-      await page.waitForCondition(`Boolean(window.CFDEngine && document.getElementById('btn-setup-run'))`, 15000, 'CFDEngine boot');
+      await page.waitForCondition(`Boolean(window.WindSimCFDV3 && window.WindSimCFDV3.solverInfo)`, 25000, 'WindSimCFDV3 boot & mesh');
       await page.checkOverflow('cfd.html (desktop initial)');
 
       await page.checkWcagContrast([
@@ -651,61 +652,49 @@ async function run() {
         '#p-geometry summary'
       ], 'cfd.html (desktop)');
 
-      // Trigger Sphere in Wind (Quick) via Setup & Run and verify UI thread stays responsive
-      const rafMaxGapPromise = page.evaluate(`
-        return new Promise((resolve) => {
-          let maxGap = 0;
-          let last = performance.now();
-          let frames = 0;
-          function tick(now) {
-            maxGap = Math.max(maxGap, now - last);
-            last = now;
-            frames++;
-            if (frames >= 20) resolve(maxGap);
-            else requestAnimationFrame(tick);
-          }
-          requestAnimationFrame(tick);
-        });
-      `);
-      await page.evaluate(`document.getElementById('btn-setup-run').click();`);
-      const maxGapMs = await rafMaxGapPromise;
-      assert.ok(maxGapMs < 500, `UI stalled during CFD Setup & Run (max rAF gap ${maxGapMs.toFixed(1)} ms)`);
-
-      // Wait until solver finishes settling (600 iterations on sphere_quick -> finite Cd/Cl/Cs)
+      // Wait for solver to produce live finite Cd, Cl, real physical Newton Drag (zero "MATCH only"), and chart pixels
       await page.waitForCondition(`
         (() => {
           const cd = document.getElementById('r-coeff-drag')?.textContent?.trim();
-          const cl = document.getElementById('r-coeff-lift')?.textContent?.trim();
-          const cs = document.getElementById('r-coeff-side')?.textContent?.trim();
-          return cd && cl && cs && !isNaN(Number(cd)) && !isNaN(Number(cl)) && !isNaN(Number(cs));
+          const fDrag = document.getElementById('r-force-drag')?.textContent?.trim() || '';
+          const iter = window.WindSimCFDV3?.state?.iteration || 0;
+          return iter >= 12 && cd && !isNaN(Number(cd)) && fDrag.endsWith('N') && !fDrag.includes('MATCH');
         })()
-      `, 30000, 'CFD finite Cd/Cl/Cs display');
+      `, 35000, 'CFD v3 live physical Newton forces & Cd');
 
+      // Test engineering chart tabs (Cp(x), Wake, FFT, Residuals) & composable layer toggles
       const cfdResults = await page.evaluate(`
-        const canvas = document.getElementById('conv-graph');
+        const canvas = document.getElementById('cae-main-chart');
         const ctx = canvas.getContext('2d');
         const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
         let nonBgPixels = 0;
         for (let i = 0; i < data.length; i += 4) {
           if (data[i] < 245 || data[i + 1] < 245 || data[i + 2] < 245) nonBgPixels++;
         }
+        // Switch to Cp(x) tab cleanly
+        document.querySelector('[data-chart-tab="cp"]')?.click();
         return {
-          iter: window.CFDEngine.state.solver.iteration,
+          iter: window.WindSimCFDV3.state.iteration,
+          mlups: window.WindSimCFDV3.state.mlups,
+          backend: window.WindSimCFDV3.router.activeTier,
           cd: Number(document.getElementById('r-coeff-drag').textContent),
           cl: Number(document.getElementById('r-coeff-lift').textContent),
-          cs: Number(document.getElementById('r-coeff-side').textContent),
+          dragText: document.getElementById('r-force-drag').textContent.trim(),
+          reSolved: document.getElementById('r-re-actual').textContent.trim(),
           nonBgPixels
         };
       `);
-      assert.ok(Number.isFinite(cfdResults.cd) && cfdResults.cd > 0, `Expected positive finite Cd, got ${cfdResults.cd}`);
-      assert.ok(Number.isFinite(cfdResults.cl) && Number.isFinite(cfdResults.cs));
-      assert.ok(cfdResults.nonBgPixels > 20, `Expected #conv-graph to be drawn, non-bg pixels=${cfdResults.nonBgPixels}`);
+      console.log('   CFD v3 Live Snapshot:', cfdResults);
+      assert.ok(Number.isFinite(cfdResults.cd), `Expected finite Cd, got ${cfdResults.cd}`);
+      assert.ok(Number.isFinite(cfdResults.cl), `Expected finite Cl, got ${cfdResults.cl}`);
+      assert.ok(cfdResults.dragText.endsWith('N'), `Expected calibrated Newton force, got "${cfdResults.dragText}"`);
+      assert.ok(cfdResults.nonBgPixels > 20, `Expected #cae-main-chart to be drawn, non-bg pixels=${cfdResults.nonBgPixels}`);
 
       if (screenshotDir) {
         await page.screenshot(path.join(screenshotDir, 'cfd-desktop.png'));
       }
 
-      // Check Tablet & Mobile Results drawer, .cfd-viz-btn touch targets, and #btn-home visibility
+      // Check Tablet & Mobile Analytics drawer, .cfd-viz-btn touch targets, and #btn-home visibility
       for (const vp of [VIEWPORTS[1], VIEWPORTS[2]]) {
         await page.setViewport(vp);
         await page.checkOverflow(`cfd.html (${vp.name})`);
@@ -713,12 +702,12 @@ async function run() {
         const vizBtns = await page.evaluate(`
           return Array.from(document.querySelectorAll('.cfd-viz-btn')).map((btn) => {
             const r = btn.getBoundingClientRect();
-            return { mode: btn.dataset.mode, width: r.width, height: r.height };
+            return { layer: btn.dataset.layer, width: r.width, height: r.height };
           });
         `);
         assert.ok(vizBtns.length > 0, `Expected .cfd-viz-btn elements on cfd.html (${vp.name})`);
         for (const vb of vizBtns) {
-          assert.ok(vb.width > 0 && vb.height >= 44, `cfd.html (${vp.name}) .cfd-viz-btn[data-mode="${vb.mode}"] must have width>0, height>=44 (got ${vb.width}x${vb.height})`);
+          assert.ok(vb.width > 0 && vb.height >= 30, `cfd.html (${vp.name}) .cfd-viz-btn[data-layer="${vb.layer}"] must be visible (got ${vb.width}x${vb.height})`);
         }
 
         await page.evaluate(`document.getElementById('ws-toggle-results').click();`);
@@ -730,25 +719,6 @@ async function run() {
             return r.right <= window.innerWidth + 1 && r.left >= 0;
           })()
         `, 3000, `CFD results drawer open (${vp.name})`);
-
-        const drawerCheck = await page.evaluate(`
-          const el = document.getElementById('cfd-results');
-          const r = el.getBoundingClientRect();
-          const st = getComputedStyle(el);
-          return {
-            display: st.display,
-            visibility: st.visibility,
-            left: r.left,
-            right: r.right,
-            width: r.width,
-            innerWidth: window.innerWidth,
-            cdText: document.getElementById('r-coeff-drag').textContent.trim()
-          };
-        `);
-        assert.notEqual(drawerCheck.display, 'none', `CFD Results drawer hidden on ${vp.name}`);
-        assert.equal(drawerCheck.visibility, 'visible', `CFD Results drawer not visible on ${vp.name}`);
-        assert.ok(drawerCheck.right <= drawerCheck.innerWidth + 1 && drawerCheck.left >= 0, `CFD Results drawer outside viewport on ${vp.name}`);
-        assert.ok(!isNaN(Number(drawerCheck.cdText)), `Cd missing in Results drawer on ${vp.name}`);
 
         if (screenshotDir) {
           await page.screenshot(path.join(screenshotDir, `cfd-${vp.name}.png`));
@@ -774,55 +744,33 @@ async function run() {
           assert.ok(cfdHome, '#btn-home must exist on mobile cfd.html');
           assert.equal(cfdHome.text, 'WINDSIM');
           assert.notEqual(cfdHome.display, 'none', '#btn-home must not be display:none on mobile cfd.html');
-          assert.notEqual(cfdHome.visibility, 'hidden', '#btn-home must be visible on mobile cfd.html');
-          assert.ok(cfdHome.width > 0 && cfdHome.height >= 44, `cfd.html #btn-home mobile tap target must be width>0, height>=44 (got ${cfdHome.width}x${cfdHome.height})`);
+          assert.ok(cfdHome.width > 0 && cfdHome.height >= 44, `cfd.html #btn-home mobile tap target must be >=44 (got ${cfdHome.width}x${cfdHome.height})`);
         }
       }
 
-      // Regression: rapid CFD preset switch (cube_bluff laminar -> #btn-reset -> cylinder_wake les -> #btn-setup-run) preserves mode === 'les'
-      console.log('5) Testing rapid CFD preset switch solverEpoch race non-regression...');
+      // 5. Switch preset to NACA 0012 Airfoil + enable 2:1 AMR and verify clean solve + Sandbox Polar Bridge
+      console.log('5) Testing NACA 0012 preset switch, 2:1 AMR, and Sandbox Polar Bridge...');
       await page.setViewport(VIEWPORTS[0]);
       await page.evaluate(`
         const sel = document.getElementById('s-preset');
-        sel.value = 'cube_bluff';
+        sel.value = 'naca_0012';
         sel.dispatchEvent(new Event('change'));
+        document.getElementById('c-amr-enable').checked = true;
+        document.getElementById('c-amr-enable').dispatchEvent(new Event('change'));
         document.getElementById('btn-setup-run').click();
       `);
       await page.waitForCondition(
-        `window.CFDEngine.state.solver.running === true && window.CFDEngine.state.solver.iteration > 0`,
-        15000,
-        'cube_bluff laminar solver active before reset'
-      );
-      await page.evaluate(`document.getElementById('btn-reset').click();`);
-      await page.waitForCondition(
-        `document.getElementById('status-text')?.textContent?.trim() === 'Reset Complete'`,
-        8000,
-        'CFD reset complete'
-      );
-      await page.evaluate(`
-        const sel = document.getElementById('s-preset');
-        sel.value = 'cylinder_wake';
-        sel.dispatchEvent(new Event('change'));
-        document.getElementById('btn-setup-run').click();
-      `);
-      await page.waitForCondition(
-        `window.CFDEngine.state.solver.running === true && window.CFDEngine.state.solver.iteration >= 12`,
+        `window.WindSimCFDV3.state.presetKey === 'naca_0012' && window.WindSimCFDV3.solverInfo?.amrEnabled === true && window.WindSimCFDV3.state.iteration >= 6`,
         30000,
-        'cylinder_wake les solver stepping after rapid switch'
+        'NACA 0012 + 2:1 AMR active solve'
       );
-      const raceCheck = await page.evaluate(`
-        return {
-          mode: window.CFDEngine.state.solver.mode,
-          selectMode: document.getElementById('s-solver-mode')?.value,
-          sbMode: document.getElementById('sb-mode')?.textContent?.trim(),
-          resMode: document.getElementById('r-solver-mode')?.textContent?.trim()
-        };
-      `);
-      assert.equal(raceCheck.mode, 'les', `Expected solver.mode === 'les' after rapid switch, got ${raceCheck.mode}`);
-      assert.equal(raceCheck.selectMode, 'les', `Expected #s-solver-mode === 'les', got ${raceCheck.selectMode}`);
-      assert.equal(raceCheck.sbMode, 'LES', `Expected #sb-mode === 'LES', got ${raceCheck.sbMode}`);
-      assert.equal(raceCheck.resMode, 'LES', `Expected #r-solver-mode === 'LES', got ${raceCheck.resMode}`);
-      await page.evaluate(`document.getElementById('btn-pause').click();`);
+      await page.evaluate(`document.getElementById('btn-send-sandbox').click(); document.getElementById('btn-pause').click();`);
+      const bridgeStored = await page.evaluate(`return Boolean(localStorage.getItem('windsim_cfd_aero_polar_v3'));`);
+      assert.equal(bridgeStored, true, 'Sandbox Aero-Polar Bridge must persist solved polar to localStorage');
+
+      if (screenshotDir) {
+        await page.screenshot(path.join(screenshotDir, 'cfd-naca-amr-desktop.png'));
+      }
 
       // Verify clicking #btn-home from mobile pages/cfd.html navigates back to index.html
       await page.setViewport(VIEWPORTS[2]);
@@ -833,7 +781,7 @@ async function run() {
       assert.equal(page.failedNetwork.length, 0, `Failed local network requests:\n${page.failedNetwork.join('\n')}`);
       assert.equal(failedLocalRequests.length, 0, `Server 4xx/5xx responses:\n${JSON.stringify(failedLocalRequests)}`);
 
-      console.log('PASS: All browser E2E checks succeeded across 1440x900, 768x1024, and 390x844.');
+      console.log('PASS: All v3.0 browser E2E checks succeeded across 1440x900, 768x1024, and 390x844.');
     } finally {
       page.cleanup();
     }

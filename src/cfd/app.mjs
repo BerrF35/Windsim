@@ -1,0 +1,1668 @@
+/**
+ * WindSim v3.0 — Next-Gen Browser CAE CFD Laboratory Controller
+ *
+ * Orchestrates:
+ *   - Three.js r188 WebGL2 Renderer + AgX Tone Mapping + SRGBColorSpace + HDR GTAO/Bloom/SMAA RenderPipeline
+ *   - Architectural Wind-Tunnel Studio (RectAreaLights, Honeycomb, Turntable / Rolling Road, Shadows)
+ *   - Unified Browser CAD (STEP/IGES via occt-import-js, STL/GLB/OBJ/PLY) + Parametric Aero/Auto Library
+ *   - Interactive 3D TransformControls Gizmo (AoA, Yaw, Roll, Ride Height) + BVH Bouzidi Mesher + 2:1 AMR
+ *   - Tier 1 WebGPU WGSL D3Q27 Cumulant+WALE+WMLES+Bouzidi Solver -> Tier 3 CPU SoA Worker Fallback
+ *   - Composable Multi-Layer 3D Viz (Surface Cp + Oil-Flow LIC + Oblique LIC Slice + Q-Criterion Isosurface + Shaded Streamtubes + Vector Glyphs + 3D Cursor Probe)
+ *   - Ansys/SimScale Engineering Analytics (Drag Split, Moments/CoP, Maskell Blockage, Cp(x/c), Wake Rakes, Strouhal FFT, Parametric Polar Sweeps, A/B Diff, VTK .vti Export, Sandbox Aero-Polar Bridge)
+ */
+
+import { THREE, OrbitControls, TransformControls } from '../render/three-bridge.mjs';
+import { createRenderPipeline } from '../render/postprocess.mjs';
+import { COLORMAP_METADATA, getColormapCssGradient } from '../shared/colormaps.mjs';
+import { FLUID_MEDIA, buildUniformGridSpec } from './compute/constants.mjs';
+import { SolverBackendRouter } from './compute/backend-router.mjs';
+import {
+  buildParametricNacaWing,
+  buildParametricAhmedBody,
+  buildParametricDrivAer,
+  buildParametricSphere,
+  buildParametricCylinder,
+  buildParametricCube
+} from '../cad/parametric.mjs';
+import { loadCADFile, transformMeshData } from '../cad/loaders.mjs';
+import { voxelizeWithBouzidi, buildNestedAmrBox } from '../cad/bvh-voxelizer.mjs';
+import { WindTunnelStage, buildWindTunnelStudioEnv } from './viz/wind-tunnel-stage.mjs';
+import { createSpecimenPBRMaterial, createSurfaceFieldMaterial } from './viz/materials.mjs';
+import { SliceLICVisualizer } from './viz/slice-lic.mjs';
+import { VortexIsosurfaceVisualizer } from './viz/marching-cubes.mjs';
+import { StreamtubeVisualizer } from './viz/streamtubes.mjs';
+import { CursorProbe3D } from './viz/probe-3d.mjs';
+import {
+  CAETelemetryTracker,
+  extractSurfaceCpProfile,
+  extractWakeProfile
+} from './analytics/telemetry.mjs';
+import {
+  renderConvergenceChart,
+  renderCpCurveChart,
+  renderWakeRakeChart,
+  renderStrouhalFFTChart,
+  renderPolarChart
+} from './analytics/charts.mjs';
+import {
+  buildVTKImageDataXML,
+  buildCSVTable,
+  buildEngineeringReportHTML,
+  triggerFileDownload
+} from './analytics/export-vtk.mjs';
+import { computeABDiff, publishAeroPolarToSandbox } from './analytics/sweeps.mjs';
+import '../shared/utils.js';
+import '../shared/page-transition.js';
+
+const PRESET_CASES = {
+  naca_0012: {
+    label: 'NACA 0012 Airfoil (8° AoA, NASA TMR)',
+    desc: 'Streamlined subsonic wing at 8° AoA, 25 m/s air (Re ~ 3.0×10⁶) with WALE+WMLES and surface Cp/Oil-Flow LIC.',
+    meshType: 'airfoil',
+    nacaCode: '0012',
+    aoaDeg: 8,
+    yawDeg: 0,
+    domain: [9, 5, 4.5],
+    uPhysical: 25,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 64,
+    targetIter: 600,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: false, streamtubes: true }
+  },
+  ahmed_25: {
+    label: 'Ahmed Body 25° Slant (ERCOFTAC Rolling Road)',
+    desc: 'Attached-slant automotive fastback benchmark on a moving-belt rolling road at 40 m/s (Re ~ 4.9×10⁶).',
+    meshType: 'ahmed',
+    slantDeg: 25,
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [10, 4.2, 4.2],
+    uPhysical: 40,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: true,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 64,
+    targetIter: 700,
+    materialPreset: 'clay',
+    defaultLayers: { surfaceField: true, oilFlow: true, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+  },
+  ahmed_35: {
+    label: 'Ahmed Body 35° Slant (Separated Wake)',
+    desc: 'Supercritical 35° rear slant above the 30° critical drag-jump transition showing massive wake separation.',
+    meshType: 'ahmed',
+    slantDeg: 35,
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [10, 4.2, 4.2],
+    uPhysical: 40,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: true,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 64,
+    targetIter: 700,
+    materialPreset: 'clearcoat',
+    defaultLayers: { surfaceField: true, oilFlow: true, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+  },
+  drivaer_fastback: {
+    label: 'DrivAer Fastback Car (TUM Benchmark)',
+    desc: 'Full passenger fastback car with smooth underbody and 4 wheels on a moving-belt rolling road at 38 m/s.',
+    meshType: 'drivaer',
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [11, 4.4, 4.8],
+    uPhysical: 38,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: true,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 64,
+    targetIter: 750,
+    materialPreset: 'clearcoat',
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+  },
+  sphere_achenbach: {
+    label: 'Smooth Sphere (Achenbach High-Re)',
+    desc: 'Classic bluff-body pressure vs viscous drag split and wake vortex shedding at 20 m/s air (Re ~ 1.6×10⁶).',
+    meshType: 'sphere',
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [8, 4.8, 4.8],
+    uPhysical: 20,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 64,
+    targetIter: 600,
+    materialPreset: 'clay',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+  },
+  cylinder_williamson: {
+    label: 'Circular Cylinder (Williamson Kármán Wake)',
+    desc: 'Unsteady Kármán vortex street benchmark extracting dominant shedding frequency and Strouhal number via FFT.',
+    meshType: 'cylinder',
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [9, 4.5, 4.0],
+    uPhysical: 12,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale',
+    gridTier: 64,
+    targetIter: 800,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+  },
+  cube_bluff: {
+    label: 'Sharp Bluff Cube (Architecture ABL)',
+    desc: 'Sharp-edged building aerodynamics with Atmospheric Boundary Layer wind shear and horseshoe wake vortices.',
+    meshType: 'cube',
+    aoaDeg: 0,
+    yawDeg: 15,
+    domain: [9, 4.8, 5.0],
+    uPhysical: 18,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: true,
+    ablProfile: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 64,
+    targetIter: 650,
+    materialPreset: 'clay',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+  }
+};
+
+function $(id) {
+  return document.getElementById(id);
+}
+
+function toast(msg, kind = 'info') {
+  if (window.WindSimUtils && typeof window.WindSimUtils.showToast === 'function') {
+    window.WindSimUtils.showToast(msg, kind);
+  }
+}
+
+class WindSimCFDV3 {
+  constructor() {
+    this.router = new SolverBackendRouter();
+    this.telemetry = new CAETelemetryTracker();
+    this.hardware = null;
+
+    this.state = {
+      presetKey: 'ahmed_25',
+      meshType: 'ahmed',
+      customRawMesh: null,
+      nacaCode: '0012',
+      nacaChord: 1.8,
+      nacaSpan: 2.2,
+      ahmedSlantDeg: 25,
+      cadUnit: 'm',
+      fitToTunnel: false,
+      aoaDeg: 0,
+      yawDeg: 0,
+      rollDeg: 0,
+      rideHeightM: 0.0,
+      groundMounted: true,
+
+      domain: [10, 4.2, 4.2],
+      inletDir: '+x',
+      uPhysical: 40.0,
+      inletSpeedLat: 0.08,
+      inflowYawDeg: 0,
+      inflowPitchDeg: 0,
+      fluidKey: 'air',
+      movingGround: true,
+      ablProfile: false,
+
+      gridTier: 64,
+      turbulenceModel: 'cumulant_wale_wmles',
+      amrEnabled: false,
+      stepsPerFrame: 8,
+      targetIter: 700,
+      renderQuality: 'high',
+
+      materialPreset: 'clay',
+      layers: {
+        specimen: true,
+        surfaceField: true,
+        oilFlow: true,
+        wireframe: false,
+        slice: true,
+        sliceLIC: true,
+        sliceIsolines: true,
+        sliceVectors: false,
+        vortexIso: true,
+        streamtubes: true,
+        smokeAnimate: true,
+        tunnelStage: true,
+        gizmo: false,
+        deltaCpMode: false
+      },
+      surfaceFieldMode: 0, // 0=Cp, 1=|u|/U, 2=|omega|, 3=tauW
+      surfaceColormap: 'vik',
+      sliceFieldMode: 0,   // 0=|u|/U, 1=Cp, 2=|omega|, 3=Q, 4=Ux
+      sliceColormap: 'batlow',
+      sliceAxis: 'z',
+      slicePosNorm: 0.0,
+      sliceObliqueDeg: 0,
+      vortexMode: 'q_criterion',
+      vortexThreshold: 0.14,
+      streamRake: 'body_rake',
+      streamSeeds: 44,
+
+      activeChartTab: 'residuals',
+      wakeStationXL: 0.75,
+
+      running: false,
+      stepping: false,
+      sweepActive: false,
+      iteration: 0,
+      mlups: 0,
+      logs: []
+    };
+
+    this.rawMesh = null;
+    this.transformedMesh = null;
+    this.voxelResult = null;
+    this.amrFineData = null;
+    this.solverInfo = null;
+    this.lastSnapshot = null;
+    this.baselineRunA = null;
+    this.abDiff = null;
+    this.polarResults = [];
+    this.cpProfile = null;
+    this.wakeProfile = null;
+
+    // 3D Scene resources
+    this.scene = null;
+    this.camera = null;
+    this.renderer = null;
+    this.pipeline = null;
+    this.controls = null;
+    this.transformControls = null;
+    this.stage = null;
+    this.studioEnvRT = null;
+    this.specimenMesh = null;
+    this.specimenWire = null;
+    this.pbrMat = null;
+    this.surfaceFieldMat = null;
+    this.sliceViz = null;
+    this.vortexViz = null;
+    this.streamViz = null;
+    this.probe3D = null;
+    this.macroTex3D = null;
+    this.derivedTex3D = null;
+    this.maskTex3D = null;
+    this.deltaCpTex3D = null;
+    this.amrBoxHelper = null;
+
+    this._clock = new THREE.Clock();
+    this._fpsFrames = 0;
+    this._fpsAccum = 0;
+    this._fpsLast = performance.now();
+    this._gizmoCanvas = null;
+    this._gizmoCtx = null;
+    this._disposed = false;
+    this._solverEpoch = 0;
+  }
+
+  log(msg, level = 'info') {
+    const entry = { t: new Date().toLocaleTimeString(), msg, level };
+    this.state.logs.unshift(entry);
+    if (this.state.logs.length > 80) this.state.logs.pop();
+    const el = $('validation-log');
+    if (el) {
+      el.innerHTML = this.state.logs
+        .slice(0, 28)
+        .map((l) => `<div class="cfd-log-row cfd-log-${l.level}"><span>${l.t}</span> ${l.msg}</div>`)
+        .join('');
+    }
+  }
+
+  setStatus(text, tone = 'ready') {
+    const txt = $('status-text');
+    const dot = $('status-dot');
+    if (txt) txt.textContent = text;
+    if (dot) dot.dataset.tone = tone;
+  }
+
+  async boot() {
+    this.setStatus('Probing GPU', 'busy');
+    this.hardware = await this.router.detectHardware();
+    this.log(
+      `Hardware: ${this.hardware.adapterName} (${this.hardware.webgpuSupported ? 'Tier 1 WebGPU Compute' : 'Tier 3 CPU SoA Worker'})`,
+      'ok'
+    );
+
+    // Pick crisp responsive default grid tier based on hardware
+    this.state.gridTier = this.hardware.webgpuSupported ? 96 : 48;
+    this.state.stepsPerFrame = this.hardware.webgpuSupported ? 12 : 3;
+
+    this._initScene();
+    this._bindUI();
+    this._populateDynamicSelects();
+    this._updateHardwareBadges();
+    await this.applyPreset('ahmed_25', false);
+    this._startRenderLoop();
+
+    // Auto-start a fast crisp initial simulation so the viewport immediately showcases live flow!
+    await this.prepareAndRun();
+  }
+
+  _initScene() {
+    const container = $('cfd-viewport');
+    const w = Math.max(320, container.clientWidth || 960);
+    const h = Math.max(240, container.clientHeight || 640);
+
+    this.scene = new THREE.Scene();
+    this.scene.background = new THREE.Color(0x13171e);
+    this.scene.fog = new THREE.Fog(0x13171e, 26, 72);
+
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 160);
+    this.camera.position.set(-5.8, 3.6, 8.6);
+
+    try {
+      this.renderer = new THREE.WebGLRenderer({
+        antialias: true,
+        powerPreference: 'high-performance',
+        preserveDrawingBuffer: true
+      });
+    } catch (err) {
+      const overlay = $('gpu-error-overlay');
+      if (overlay) overlay.style.display = 'flex';
+      throw err;
+    }
+
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.renderer.setSize(w, h);
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.AgXToneMapping;
+    this.renderer.toneMappingExposure = 1.04;
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    container.insertBefore(this.renderer.domElement, container.firstChild);
+
+    // Procedural Studio Softbox Environment (crisp clearcoat/clay reflections)
+    this.studioEnvRT = buildWindTunnelStudioEnv(this.renderer);
+    this.scene.environment = this.studioEnvRT.texture;
+
+    // HDR GTAO + Selective Bloom + AgX + SMAA RenderPipeline
+    this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, {
+      quality: this.state.renderQuality,
+      gtaoRadius: 0.55,
+      gtaoIntensity: 0.72,
+      bloomStrength: 0.24,
+      bloomThreshold: 1.18
+    });
+
+    // Camera Controls
+    this.controls = new OrbitControls(this.camera, this.renderer.domElement);
+    this.controls.enableDamping = true;
+    this.controls.dampingFactor = 0.07;
+    this.controls.maxDistance = 48;
+    this.controls.minDistance = 0.8;
+
+    // Interactive 3D Transform Gizmo (AoA / Yaw / Ride Height)
+    this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
+    this.transformControls.setMode('rotate');
+    this.transformControls.setSize(0.75);
+    this.transformControls.visible = false;
+    this.transformControls.enabled = false;
+    this.transformControls.addEventListener('dragging-changed', (e) => {
+      this.controls.enabled = !e.value;
+      if (!e.value && this.specimenMesh) {
+        // Sync gizmo Euler back to AoA/Yaw/Roll UI sliders
+        const deg = 180 / Math.PI;
+        this.state.aoaDeg = Math.round(Math.max(-30, Math.min(30, -this.specimenMesh.rotation.z * deg)));
+        this.state.yawDeg = Math.round(Math.max(-45, Math.min(45, this.specimenMesh.rotation.y * deg)));
+        this.specimenMesh.rotation.set(0, 0, 0);
+        this.specimenMesh.position.set(0, 0, 0);
+        this._syncUIFromState();
+        this._rebuildTransformedGeometry();
+      }
+    });
+    this.scene.add(this.transformControls.getHelper ? this.transformControls.getHelper() : this.transformControls);
+
+    // Wind-Tunnel Architectural Studio Stage
+    this.stage = new WindTunnelStage(this.scene, this.renderer);
+
+    // Materials & Composable Multi-Layer Visualizers
+    this.pbrMat = createSpecimenPBRMaterial(this.state.materialPreset);
+    this.surfaceFieldMat = createSurfaceFieldMaterial(this.state.surfaceColormap);
+    this.sliceViz = new SliceLICVisualizer(this.scene);
+    this.vortexViz = new VortexIsosurfaceVisualizer(this.scene);
+    this.streamViz = new StreamtubeVisualizer(this.scene);
+    this.probe3D = new CursorProbe3D(this.scene, this.camera, this.renderer.domElement);
+
+    // 3D Axis Orientation Gizmo Canvas
+    this._gizmoCanvas = $('cfd-axis-gizmo');
+    if (this._gizmoCanvas) {
+      this._gizmoCtx = this._gizmoCanvas.getContext('2d');
+    }
+
+    // 3D Cursor Probe pointer events
+    this.renderer.domElement.addEventListener('pointermove', (e) => this._handleProbeMove(e));
+    this.renderer.domElement.addEventListener('click', (e) => {
+      if (e.shiftKey) this._handleProbePin(e);
+    });
+    this.renderer.domElement.addEventListener('pointerleave', () => {
+      const hud = $('vp-probe-hud');
+      if (hud) hud.style.display = 'none';
+      if (this.probe3D) this.probe3D.reticle.visible = false;
+    });
+
+    // Resize observer
+    const ro = new ResizeObserver(() => this._handleResize());
+    ro.observe(container);
+    window.addEventListener('resize', () => this._handleResize());
+  }
+
+  _handleResize() {
+    const container = $('cfd-viewport');
+    if (!container || !this.renderer || !this.camera) return;
+    const w = Math.max(160, container.clientWidth);
+    const h = Math.max(160, container.clientHeight);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+    this.renderer.setSize(w, h);
+    if (this.pipeline) this.pipeline.setSize(w, h);
+    this._redrawActiveChart();
+  }
+
+  _updateHardwareBadges() {
+    const badge = $('wf-tier-badge');
+    const rTier = $('r-tier');
+    const rKernel = $('r-kernel');
+    if (this.hardware?.webgpuSupported) {
+      if (badge) badge.textContent = 'WEBGPU GPU';
+      if (rTier) rTier.textContent = `Tier 1 WebGPU (${this.hardware.adapterName})`;
+      if (rKernel) rKernel.textContent = 'WGSL D3Q27 Cumulant + WALE + WMLES + Bouzidi';
+    } else {
+      if (badge) badge.textContent = 'CPU SOA WORKER';
+      if (rTier) rTier.textContent = `Tier 3 Fallback (${this.hardware?.adapterName || 'CPU'})`;
+      if (rKernel) rKernel.textContent = 'SoA JS Worker D3Q27 Cumulant + WALE + WMLES';
+    }
+  }
+
+  _populateDynamicSelects() {
+    const fillMapSelect = (sel, current) => {
+      if (!sel) return;
+      sel.innerHTML = Object.entries(COLORMAP_METADATA)
+        .map(([k, m]) => `<option value="${k}" ${k === current ? 'selected' : ''}>${m.label}</option>`)
+        .join('');
+    };
+    fillMapSelect($('s-colormap'), this.state.sliceColormap);
+    fillMapSelect($('s-surface-cmap'), this.state.surfaceColormap);
+  }
+
+  _buildRawMeshForCurrentType() {
+    if (this.state.meshType === 'custom' && this.state.customRawMesh) {
+      return this.state.customRawMesh;
+    }
+    if (this.state.meshType === 'airfoil') {
+      return buildParametricNacaWing({
+        nacaCode: this.state.nacaCode,
+        chord: this.state.nacaChord,
+        span: this.state.nacaSpan
+      });
+    }
+    if (this.state.meshType === 'ahmed') {
+      return buildParametricAhmedBody({ slantDeg: this.state.ahmedSlantDeg, scale: 1.85 });
+    }
+    if (this.state.meshType === 'drivaer') {
+      return buildParametricDrivAer({ scale: 0.72 });
+    }
+    if (this.state.meshType === 'cylinder') {
+      return buildParametricCylinder({ radius: 0.45, height: 2.4, axis: 'z' });
+    }
+    if (this.state.meshType === 'cube') {
+      return buildParametricCube({ size: 1.05 });
+    }
+    return buildParametricSphere({ radius: 0.62 });
+  }
+
+  _rebuildTransformedGeometry() {
+    this.rawMesh = this._buildRawMeshForCurrentType();
+    this.transformedMesh = transformMeshData(
+      this.rawMesh,
+      {
+        unit: this.state.meshType === 'custom' ? this.state.cadUnit : 'm',
+        fitToTunnel: this.state.meshType === 'custom' ? this.state.fitToTunnel : false,
+        aoaDeg: this.state.aoaDeg,
+        yawDeg: this.state.yawDeg,
+        rollDeg: this.state.rollDeg,
+        groundMounted: this.state.groundMounted,
+        rideHeightM: this.state.rideHeightM
+      },
+      this.state.domain
+    );
+
+    // Replace Three.js specimen mesh cleanly
+    if (this.specimenMesh) {
+      this.transformControls.detach();
+      this.scene.remove(this.specimenMesh);
+      this.specimenMesh.geometry.dispose();
+    }
+    if (this.specimenWire) {
+      this.scene.remove(this.specimenWire);
+      this.specimenWire.geometry.dispose();
+    }
+
+    const geom = new THREE.BufferGeometry();
+    geom.setAttribute('position', new THREE.BufferAttribute(this.transformedMesh.positions, 3));
+    geom.setIndex(new THREE.BufferAttribute(this.transformedMesh.indices, 1));
+    geom.computeVertexNormals();
+    if (typeof geom.computeBoundsTree === 'function') geom.computeBoundsTree();
+
+    this.specimenMesh = new THREE.Mesh(
+      geom,
+      this.state.layers.surfaceField ? this.surfaceFieldMat : this.pbrMat
+    );
+    this.specimenMesh.castShadow = true;
+    this.specimenMesh.receiveShadow = true;
+    this.specimenMesh.userData.isSpecimenMesh = true;
+    this.specimenMesh.visible = this.state.layers.specimen;
+    this.scene.add(this.specimenMesh);
+
+    const wireGeo = new THREE.WireframeGeometry(geom);
+    this.specimenWire = new THREE.LineSegments(
+      wireGeo,
+      new THREE.LineBasicMaterial({ color: 0x94a3b8, transparent: true, opacity: 0.35 })
+    );
+    this.specimenWire.visible = this.state.layers.wireframe;
+    this.scene.add(this.specimenWire);
+
+    if (this.state.layers.gizmo) {
+      this.transformControls.attach(this.specimenMesh);
+      this.transformControls.visible = true;
+      this.transformControls.enabled = true;
+    }
+
+    // Update Wind-Tunnel Stage architecture & turntable yaw
+    this.stage.rebuild(
+      this.state.domain,
+      this.state.inletDir,
+      this.state.movingGround,
+      !this.state.groundMounted
+    );
+    this.stage.setYawAngle(this.state.yawDeg);
+    this.stage.root.visible = this.state.layers.tunnelStage;
+
+    // Update viewport info overlay
+    const b = this.transformedMesh.bounds;
+    const lbl = this.transformedMesh.meta?.label || this.rawMesh.name || 'Custom CAD';
+    if ($('vp-object')) $('vp-object').textContent = `${lbl} (${b.dims[0].toFixed(2)}×${b.dims[1].toFixed(2)}×${b.dims[2].toFixed(2)} m)`;
+    if ($('vp-domain')) $('vp-domain').textContent = `${this.state.domain[0].toFixed(1)} × ${this.state.domain[1].toFixed(1)} × ${this.state.domain[2].toFixed(1)} m`;
+    if ($('sb-mesh-name')) $('sb-mesh-name').textContent = lbl;
+    if ($('mesh-badge-name')) $('mesh-badge-name').textContent = lbl;
+  }
+
+  async applyPreset(key, autoRun = false) {
+    const p = PRESET_CASES[key] || PRESET_CASES.ahmed_25;
+    this.state.presetKey = key;
+    this.state.meshType = p.meshType;
+    if (p.nacaCode) this.state.nacaCode = p.nacaCode;
+    if (p.slantDeg != null) this.state.ahmedSlantDeg = p.slantDeg;
+    this.state.aoaDeg = p.aoaDeg || 0;
+    this.state.yawDeg = p.yawDeg || 0;
+    this.state.rollDeg = 0;
+    this.state.rideHeightM = 0;
+    this.state.domain = p.domain.slice();
+    this.state.uPhysical = p.uPhysical;
+    this.state.fluidKey = p.fluid || 'air';
+    this.state.inletDir = p.inletDir || '+x';
+    this.state.movingGround = !!p.movingGround;
+    this.state.groundMounted = !!p.groundMounted;
+    this.state.ablProfile = !!p.ablProfile;
+    this.state.turbulenceModel = p.turbulenceModel || 'cumulant_wale_wmles';
+    this.state.targetIter = p.targetIter || 650;
+    this.state.materialPreset = p.materialPreset || 'clay';
+    if (p.defaultLayers) {
+      Object.assign(this.state.layers, p.defaultLayers);
+    }
+
+    // Update PBR material
+    if (this.pbrMat) this.pbrMat.dispose();
+    this.pbrMat = createSpecimenPBRMaterial(this.state.materialPreset);
+
+    if ($('preset-desc')) $('preset-desc').textContent = p.desc;
+    this._syncUIFromState();
+    this._rebuildTransformedGeometry();
+    this._frameCamera('iso');
+
+    if (autoRun) {
+      await this.prepareAndRun();
+    }
+  }
+
+  async prepareSolverOnly() {
+    const epoch = ++this._solverEpoch;
+    this.state.running = false;
+    this.state.stepping = false;
+    this.setStatus('Meshing BVH + Bouzidi', 'busy');
+    if (!this.transformedMesh) this._rebuildTransformedGeometry();
+
+    const gridSpec = buildUniformGridSpec(this.state.domain, this.state.gridTier);
+    this.voxelResult = voxelizeWithBouzidi(this.transformedMesh, gridSpec.res, this.state.domain, {
+      inletDir: this.state.inletDir
+    });
+
+    this.amrFineData = null;
+    if (this.amrBoxHelper) {
+      this.scene.remove(this.amrBoxHelper);
+      this.amrBoxHelper.geometry.dispose();
+      this.amrBoxHelper = null;
+    }
+
+    if (this.state.amrEnabled) {
+      this.amrFineData = buildNestedAmrBox(this.transformedMesh, this.voxelResult, this.state.inletDir);
+      // Draw crisp subtle wireframe showing the 2:1 AMR refinement zone around the model + wake
+      const [fx, fy, fz] = this.amrFineData.domainSize;
+      const box = new THREE.BoxGeometry(fx, fy, fz);
+      this.amrBoxHelper = new THREE.LineSegments(
+        new THREE.EdgesGeometry(box),
+        new THREE.LineBasicMaterial({ color: 0x0284c7, transparent: true, opacity: 0.65 })
+      );
+      box.dispose();
+      this.amrBoxHelper.position.set(
+        this.amrFineData.origin[0] + fx * 0.5,
+        this.amrFineData.origin[1] + fy * 0.5,
+        this.amrFineData.origin[2] + fz * 0.5
+      );
+      this.scene.add(this.amrBoxHelper);
+    }
+
+    const fluid = FLUID_MEDIA[this.state.fluidKey] || FLUID_MEDIA.air;
+    const bCenter = this.transformedMesh.bounds.center;
+    const refCenterLat = [
+      (bCenter[0] - this.voxelResult.origin[0]) / this.voxelResult.dx,
+      (bCenter[1] - this.voxelResult.origin[1]) / this.voxelResult.dx,
+      (bCenter[2] - this.voxelResult.origin[2]) / this.voxelResult.dx
+    ];
+
+    const solverConfig = {
+      uPhysical: this.state.uPhysical,
+      rhoPhysical: fluid.rho,
+      nuPhysical: fluid.nu,
+      inletSpeed: this.state.inletSpeedLat,
+      inletDir: this.state.inletDir,
+      inflowYawDeg: this.state.inflowYawDeg,
+      inflowPitchDeg: this.state.inflowPitchDeg,
+      movingGround: this.state.movingGround,
+      ablProfile: this.state.ablProfile,
+      turbulenceModel: this.state.turbulenceModel,
+      isStreamlined: !!this.transformedMesh.meta?.isStreamlined,
+      refCenterLat
+    };
+
+    // Strip non-transferable _bvh before sending to worker
+    const cleanVoxel = { ...this.voxelResult, _bvh: undefined };
+    const cleanAmr = this.amrFineData ? { ...this.amrFineData, _bvh: undefined } : null;
+
+    this.solverInfo = await this.router.init(solverConfig, cleanVoxel, cleanAmr);
+    if (epoch !== this._solverEpoch) return;
+    this.telemetry.reset();
+    this.state.iteration = 0;
+    this.state.mlups = 0;
+
+    // Bind domain metadata to all GPU visualizers
+    const [nx, ny, nz] = this.voxelResult.res;
+    this.sliceViz.setDomain(this.state.domain, this.voxelResult.origin);
+    this.surfaceFieldMat.uniforms.uOrigin.value.set(...this.voxelResult.origin);
+    this.surfaceFieldMat.uniforms.uDomainSize.value.set(...this.state.domain);
+    this.surfaceFieldMat.uniforms.uDx.value = this.voxelResult.dx;
+
+    // Upload 3D mask texture once
+    this._uploadMaskTexture3D(this.voxelResult.mask, nx, ny, nz);
+
+    const gridTxt = `${nx}×${ny}×${nz}` + (this.amrFineData ? ` + 2:1 AMR (${this.amrFineData.res.join('×')})` : '');
+    if ($('vp-grid')) $('vp-grid').textContent = gridTxt;
+    if ($('sb-grid')) $('sb-grid').textContent = `${nx}×${ny}×${nz}`;
+    if ($('sb-mode')) $('sb-mode').textContent = this.router.activeTier === 'webgpu' ? 'WEBGPU D3Q27' : 'CPU D3Q27';
+
+    const sc = this.solverInfo.scaling;
+    this.log(
+      `Meshed ${this.voxelResult.boundary.count.toLocaleString()} Bouzidi wall cells in ${this.voxelResult.elapsedMs.toFixed(0)} ms | ` +
+      `Ref Area = ${this.voxelResult.refArea.toFixed(3)} m² (${this.voxelResult.refAreaMethod}) | ` +
+      `Re = ${sc.reActual.toExponential(2)} (ν₀ = ${sc.nuLattice.toExponential(2)})`,
+      'ok'
+    );
+    this._updateLegend();
+  }
+
+  async prepareAndRun() {
+    try {
+      const preEpoch = this._solverEpoch + 1;
+      await this.prepareSolverOnly();
+      if (preEpoch !== this._solverEpoch) return;
+      this.state.stepping = false;
+      this.state.running = true;
+      this.setStatus('Solving', 'running');
+      this._syncLayerVisibility();
+    } catch (err) {
+      this.setStatus('Error', 'error');
+      this.log(`Init failed: ${err.message || err}`, 'err');
+      toast(err.message || 'Solver initialization failed', 'err');
+    }
+  }
+
+  _uploadMaskTexture3D(maskU8, nx, ny, nz) {
+    if (this.maskTex3D) this.maskTex3D.dispose();
+    const tex = new THREE.Data3DTexture(new Uint8Array(maskU8), nx, ny, nz);
+    tex.format = THREE.RedFormat;
+    tex.type = THREE.UnsignedByteType;
+    tex.minFilter = THREE.NearestFilter;
+    tex.magFilter = THREE.NearestFilter;
+    tex.unpackAlignment = 1;
+    tex.needsUpdate = true;
+    this.maskTex3D = tex;
+  }
+
+  _uploadFieldTextures3D(macro, derived, nx, ny, nz) {
+    if (!this.macroTex3D || this.macroTex3D.image.width !== nx || this.macroTex3D.image.height !== ny || this.macroTex3D.image.depth !== nz) {
+      if (this.macroTex3D) this.macroTex3D.dispose();
+      if (this.derivedTex3D) this.derivedTex3D.dispose();
+
+      this.macroTex3D = new THREE.Data3DTexture(new Float32Array(macro), nx, ny, nz);
+      this.macroTex3D.format = THREE.RGBAFormat;
+      this.macroTex3D.type = THREE.FloatType;
+      this.macroTex3D.minFilter = THREE.LinearFilter;
+      this.macroTex3D.magFilter = THREE.LinearFilter;
+      this.macroTex3D.needsUpdate = true;
+
+      this.derivedTex3D = new THREE.Data3DTexture(new Float32Array(derived), nx, ny, nz);
+      this.derivedTex3D.format = THREE.RGBAFormat;
+      this.derivedTex3D.type = THREE.FloatType;
+      this.derivedTex3D.minFilter = THREE.LinearFilter;
+      this.derivedTex3D.magFilter = THREE.LinearFilter;
+      this.derivedTex3D.needsUpdate = true;
+    } else {
+      this.macroTex3D.image.data.set(macro);
+      this.macroTex3D.needsUpdate = true;
+      this.derivedTex3D.image.data.set(derived);
+      this.derivedTex3D.needsUpdate = true;
+    }
+
+    this.sliceViz.setTextures(this.macroTex3D, this.derivedTex3D, this.maskTex3D);
+    this.surfaceFieldMat.uniforms.uMacroTex.value = this.macroTex3D;
+    this.surfaceFieldMat.uniforms.uDerivedTex.value = this.derivedTex3D;
+    this.surfaceFieldMat.uniforms.uHasField.value = 1.0;
+  }
+
+  _syncLayerVisibility() {
+    const L = this.state.layers;
+    if (this.specimenMesh) {
+      this.specimenMesh.visible = L.specimen;
+      this.specimenMesh.material = (L.surfaceField || L.deltaCpMode) ? this.surfaceFieldMat : this.pbrMat;
+    }
+    if (this.specimenWire) this.specimenWire.visible = L.wireframe;
+    if (this.stage) this.stage.root.visible = L.tunnelStage;
+
+    this.surfaceFieldMat.uniforms.uFieldMode.value = L.deltaCpMode ? 4 : this.state.surfaceFieldMode;
+    this.surfaceFieldMat.uniforms.uShowOilFlow.value = L.oilFlow ? 1.0 : 0.0;
+    this.surfaceFieldMat.uniforms.uShowIsolines.value = L.sliceIsolines ? 1.0 : 0.0;
+
+    if (L.deltaCpMode) {
+      this.surfaceFieldMat.uniforms.uRangeMin.value = -0.5;
+      this.surfaceFieldMat.uniforms.uRangeMax.value = 0.5;
+    } else if (this.state.surfaceFieldMode === 0) {
+      this.surfaceFieldMat.uniforms.uRangeMin.value = -1.4;
+      this.surfaceFieldMat.uniforms.uRangeMax.value = 1.0;
+    } else if (this.state.surfaceFieldMode === 1) {
+      this.surfaceFieldMat.uniforms.uRangeMin.value = 0.0;
+      this.surfaceFieldMat.uniforms.uRangeMax.value = 1.5;
+    } else {
+      this.surfaceFieldMat.uniforms.uRangeMin.value = 0.0;
+      this.surfaceFieldMat.uniforms.uRangeMax.value = 0.25;
+    }
+
+    // Slice field auto ranges in clean physical/dimensionless units
+    let sMin = 0, sMax = 1.45;
+    if (this.state.sliceFieldMode === 1) { sMin = -1.2; sMax = 1.0; }
+    else if (this.state.sliceFieldMode === 2) { sMin = 0.0; sMax = 0.12; }
+    else if (this.state.sliceFieldMode === 3) { sMin = 0.0; sMax = 0.0025; }
+    else if (this.state.sliceFieldMode === 4) { sMin = -0.04; sMax = 0.14; }
+
+    this.sliceViz.setConfig({
+      visible: L.slice,
+      axis: this.state.sliceAxis,
+      positionNorm: this.state.slicePosNorm,
+      obliqueYawDeg: this.state.sliceObliqueDeg,
+      fieldMode: this.state.sliceFieldMode,
+      rangeMin: sMin,
+      rangeMax: sMax,
+      showLIC: L.sliceLIC,
+      showIsolines: L.sliceIsolines,
+      showVectors: L.sliceVectors
+    });
+
+    this.vortexViz.setConfig({
+      visible: L.vortexIso,
+      mode: this.state.vortexMode,
+      thresholdFrac: this.state.vortexThreshold,
+      colormap: this.state.sliceColormap
+    });
+
+    this.streamViz.setConfig({
+      visible: L.streamtubes,
+      rakeMode: this.state.streamRake,
+      seedCount: this.state.streamSeeds,
+      colormap: this.state.sliceColormap,
+      animateSmoke: L.smokeAnimate
+    });
+
+    if (this.specimenMesh) {
+      if (L.gizmo) {
+        this.transformControls.attach(this.specimenMesh);
+        this.transformControls.visible = true;
+        this.transformControls.enabled = true;
+      } else {
+        this.transformControls.detach();
+        this.transformControls.visible = false;
+        this.transformControls.enabled = false;
+      }
+    }
+
+    // Sync top toolbar active states
+    document.querySelectorAll('[data-layer]').forEach((btn) => {
+      const k = btn.dataset.layer;
+      const active = !!L[k];
+      btn.classList.toggle('is-active', active);
+      btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+    });
+
+    this._updateLegend();
+  }
+
+  _updateLegend() {
+    const leg = $('vp-legend');
+    if (!leg) return;
+    const show = this.state.layers.slice || this.state.layers.surfaceField || this.state.layers.deltaCpMode;
+    leg.style.display = show ? 'block' : 'none';
+    if (!show) return;
+
+    const sc = this.solverInfo?.scaling;
+    const uPhys = sc ? sc.uPhysical : this.state.uPhysical;
+    const cmap = this.state.layers.deltaCpMode
+      ? 'vik'
+      : (this.state.layers.slice ? this.state.sliceColormap : this.state.surfaceColormap);
+
+    let title = `Velocity |u| (0 – ${(uPhys * 1.45).toFixed(1)} m/s)`;
+    let lo = '0.0', mid = (uPhys * 0.72).toFixed(1), hi = (uPhys * 1.45).toFixed(1);
+
+    if (this.state.layers.deltaCpMode) {
+      title = 'A/B Surface ΔCp (Run B − Run A)';
+      lo = '-0.50'; mid = '0.00'; hi = '+0.50';
+    } else if (!this.state.layers.slice && this.state.layers.surfaceField) {
+      title = this.state.surfaceFieldMode === 0 ? 'Surface Pressure Coeff Cp' : 'Surface Tangential Flow';
+      lo = this.state.surfaceFieldMode === 0 ? '-1.40' : '0.0';
+      mid = this.state.surfaceFieldMode === 0 ? '-0.20' : '0.75';
+      hi = this.state.surfaceFieldMode === 0 ? '+1.00' : '1.50';
+    } else if (this.state.sliceFieldMode === 1) {
+      title = 'Pressure Coefficient Cp';
+      lo = '-1.20'; mid = '-0.10'; hi = '+1.00';
+    } else if (this.state.sliceFieldMode === 2) {
+      title = 'Vorticity Magnitude |ω|';
+      lo = '0'; mid = 'Mid'; hi = 'Peak';
+    } else if (this.state.sliceFieldMode === 3) {
+      title = 'Vortex Core Q-Criterion';
+      lo = '0'; mid = 'Shear'; hi = 'Vortex';
+    }
+
+    const titleEl = leg.querySelector('.cfd-legend-title');
+    const barEl = leg.querySelector('.cfd-legend-bar');
+    const spans = leg.querySelectorAll('.cfd-legend-range span');
+    if (titleEl) titleEl.textContent = title;
+    if (barEl) barEl.style.background = getColormapCssGradient(cmap);
+    if (spans.length >= 3) {
+      spans[0].textContent = lo;
+      spans[1].textContent = mid;
+      spans[2].textContent = hi;
+    }
+  }
+
+  _refreshDerivedVisualizations() {
+    if (!this.lastSnapshot || !this.lastSnapshot.macro || !this.voxelResult || !this.solverInfo) return;
+    const snap = this.lastSnapshot;
+    const [nx, ny, nz] = this.voxelResult.res;
+    this._uploadFieldTextures3D(snap.macro, snap.derived, nx, ny, nz);
+
+    if (this.state.layers.slice && this.state.layers.sliceVectors) {
+      this.sliceViz.updateVectors(snap.macro, this.voxelResult.mask, this.voxelResult.res, this.solverInfo.scaling.uLattice);
+    }
+    if (this.state.layers.vortexIso) {
+      this.vortexViz.updateField(snap.macro, snap.derived, this.voxelResult.mask, this.voxelResult, this.state.inletDir);
+    }
+    if (this.state.layers.streamtubes) {
+      this.streamViz.updateField(snap.macro, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir);
+    }
+
+    // Extract Cp(x/c) and Wake Rake profiles
+    this.cpProfile = extractSurfaceCpProfile(
+      snap.macro, snap.derived, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir
+    );
+    this.wakeProfile = extractWakeProfile(
+      snap.macro, snap.derived, this.voxelResult, this.solverInfo.scaling, this.state.wakeStationXL, this.state.inletDir
+    );
+  }
+
+  _updateTelemetryDOM(t) {
+    if (!t || !this.solverInfo) return;
+    const sc = this.solverInfo.scaling;
+    const set = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+
+    set('r-coeff-drag', t.cd.toFixed(4));
+    set('r-coeff-lift', t.cl.toFixed(4));
+    set('r-coeff-side', t.cs.toFixed(4));
+    set('r-coeff-ld', t.ldRatio.toFixed(2));
+    set('r-coeff-cd-corr', t.blockage.cdCorrected.toFixed(4));
+    set('r-coeff-cm', t.cmPitch.toFixed(4));
+
+    set('r-force-drag', `${t.dragN.toFixed(2)} N`);
+    set('r-force-lift', `${t.liftN.toFixed(2)} N`);
+    set('r-force-side', `${t.sideN.toFixed(2)} N`);
+
+    set('r-drag-pres', `${t.cdPressure.toFixed(4)} (${t.pressurePct.toFixed(0)}%)`);
+    set('r-drag-visc', `${t.cdViscous.toFixed(4)} (${t.viscousPct.toFixed(0)}%)`);
+    const pBar = $('r-drag-split-p');
+    if (pBar) pBar.style.width = `${t.pressurePct.toFixed(1)}%`;
+
+    set('r-moment-pitch', `${t.pitchNm.toFixed(2)} N·m`);
+    set('r-moment-roll', `${t.rollNm.toFixed(2)} N·m`);
+    set('r-moment-yaw', `${t.yawNm.toFixed(2)} N·m`);
+    set('r-cop-shift', `${(t.copShift * 100).toFixed(1)}% c`);
+
+    set('r-ref-area', `${this.voxelResult.refArea.toFixed(3)} m² (${this.voxelResult.refAreaMethod})`);
+    set('r-dyn-pres', `${sc.dynamicPressure.toFixed(1)} Pa`);
+    set('r-re-target', sc.reTarget.toExponential(2));
+    set('r-re-actual', sc.reActual.toExponential(2));
+    set('r-blockage', `${t.blockage.blockagePct.toFixed(2)}%${t.blockage.warning ? ' (Maskell active)' : ''}`);
+    set('r-yplus', `${t.wallStats.yPlusMean.toFixed(1)} mean / ${t.wallStats.yPlusMax.toFixed(1)} max`);
+    set('r-tauw', `${t.wallStats.tauWallPa.toFixed(2)} Pa`);
+    set('r-strouhal', t.fft.peakStrouhal > 0 ? `St = ${t.fft.peakStrouhal.toFixed(3)} (${t.fft.peakFreq.toFixed(1)} Hz)` : 'Sampling…');
+    set('r-mass-err', `${t.residuals.massDriftPct.toFixed(4)}%`);
+    set('r-conv-status', t.windowStats.converged
+      ? `Converged (${t.windowStats.cdMean.toFixed(3)} ± ${t.windowStats.cdStd.toFixed(3)})`
+      : `Transient (σ=${t.windowStats.cdStd.toFixed(3)})`);
+
+    // Status bar & viewport progress
+    const pct = Math.min(100, (t.iteration / Math.max(1, this.state.targetIter)) * 100);
+    if ($('vp-progress-bar')) $('vp-progress-bar').style.width = `${pct.toFixed(1)}%`;
+    if ($('vp-progress-text')) $('vp-progress-text').textContent = `${t.iteration} / ${this.state.targetIter} iter (${t.mlups.toFixed(1)} MLUPS)`;
+    set('sb-iter', String(t.iteration));
+    set('sb-mlups', `${t.mlups.toFixed(1)} MLUPS`);
+    set('sb-re', sc.reActual.toExponential(2));
+    set('vp-workflow', this.state.running ? `Solving @ ${t.mlups.toFixed(0)} MLUPS` : 'Ready to inspect');
+
+    this._redrawActiveChart();
+  }
+
+  _redrawActiveChart() {
+    const canvas = $('cae-main-chart');
+    if (!canvas) return;
+    const tab = this.state.activeChartTab;
+    if (tab === 'residuals') renderConvergenceChart(canvas, this.telemetry.history, 'residuals');
+    else if (tab === 'forces') renderConvergenceChart(canvas, this.telemetry.history, 'forces');
+    else if (tab === 'cp') renderCpCurveChart(canvas, this.cpProfile);
+    else if (tab === 'wake') renderWakeRakeChart(canvas, this.wakeProfile);
+    else if (tab === 'fft') renderStrouhalFFTChart(canvas, this.telemetry.latest?.fft);
+    else if (tab === 'polar') renderPolarChart(canvas, this.polarResults, 'AoA (°)');
+  }
+
+  async _stepLoopTick() {
+    if (!this.state.running || this.state.stepping || !this.solverInfo) return;
+    const myEpoch = this._solverEpoch;
+    this.state.stepping = true;
+    try {
+      const res = await this.router.step(this.state.stepsPerFrame);
+      if (!res || myEpoch !== this._solverEpoch) return;
+      this.state.iteration = res.iteration;
+      this.state.mlups = res.mlups;
+
+      const wantFullFields = (this.state.iteration % (this.state.stepsPerFrame * 2) === 0) ||
+        this.state.iteration >= this.state.targetIter ||
+        !this.lastSnapshot;
+      const snap = await this.router.readSnapshot(wantFullFields);
+      if (myEpoch !== this._solverEpoch) return;
+      if (snap) {
+        if (snap.macro) {
+          this.lastSnapshot = snap;
+          this._refreshDerivedVisualizations();
+        }
+        const telem = this.telemetry.ingest(snap, this.voxelResult, this.solverInfo.scaling, {
+          inletDir: this.state.inletDir,
+          isStreamlined: !!this.transformedMesh?.meta?.isStreamlined
+        });
+        this._updateTelemetryDOM(telem);
+      }
+
+      if (this.state.iteration >= this.state.targetIter) {
+        this.state.running = false;
+        this.setStatus('Converged', 'ready');
+        this.log(`Reached target ${this.state.iteration} iterations (${this.state.mlups.toFixed(1)} MLUPS).`, 'ok');
+      }
+    } catch (err) {
+      if (myEpoch !== this._solverEpoch) return;
+      this.state.running = false;
+      this.setStatus('Solver Error', 'error');
+      this.log(`Step failed: ${err.message || err}`, 'err');
+    } finally {
+      if (myEpoch === this._solverEpoch) {
+        this.state.stepping = false;
+      }
+    }
+  }
+
+  _handleProbeMove(e) {
+    if (!this.probe3D || !this.lastSnapshot || !this.voxelResult || !this.solverInfo) return;
+    const targets = [
+      this.state.layers.specimen ? this.specimenMesh : null,
+      this.sliceViz ? this.sliceViz.getRaycastTarget() : null
+    ];
+    const hit = this.probe3D.raycastAtClient(e.clientX, e.clientY, targets, this.lastSnapshot, this.voxelResult, this.solverInfo.scaling);
+    const hud = $('vp-probe-hud');
+    if (!hud) return;
+    if (!hit) {
+      hud.style.display = 'none';
+      return;
+    }
+    hud.style.display = 'block';
+    hud.style.left = `${Math.min(e.offsetX + 14, this.renderer.domElement.clientWidth - 220)}px`;
+    hud.style.top = `${Math.max(12, e.offsetY - 12)}px`;
+    hud.innerHTML =
+      `<div class="cfd-probe-pos">XYZ (${hit.worldPos[0].toFixed(2)}, ${hit.worldPos[1].toFixed(2)}, ${hit.worldPos[2].toFixed(2)}) m</div>` +
+      `<div>|u| <strong>${hit.speedMs.toFixed(2)} m/s</strong> (${hit.speedRatio.toFixed(2)} U∞)</div>` +
+      `<div>Cp <strong>${hit.cp.toFixed(3)}</strong> | Δp <strong>${hit.deltaPa.toFixed(1)} Pa</strong></div>` +
+      `<div>|ω| <strong>${hit.vorticity.toFixed(1)} s⁻¹</strong></div>`;
+  }
+
+  _handleProbePin(e) {
+    if (!this.probe3D || !this.lastSnapshot) return;
+    const targets = [this.specimenMesh, this.sliceViz?.getRaycastTarget()];
+    const hit = this.probe3D.raycastAtClient(e.clientX, e.clientY, targets, this.lastSnapshot, this.voxelResult, this.solverInfo.scaling);
+    if (hit) {
+      const p = this.probe3D.pinProbe(hit);
+      this.log(`Pinned Pitot #${p.id} at (${hit.worldPos.map((v) => v.toFixed(2)).join(', ')}) |u|=${hit.speedMs.toFixed(2)} m/s, Cp=${hit.cp.toFixed(3)}`, 'ok');
+      toast(`Pinned virtual Pitot probe #${p.id}`, 'ok');
+    }
+  }
+
+  _drawAxisGizmo() {
+    const ctx = this._gizmoCtx;
+    if (!ctx || !this.camera) return;
+    const sz = this._gizmoCanvas.width;
+    const c = sz * 0.5;
+    const r = sz * 0.34;
+    ctx.clearRect(0, 0, sz, sz);
+
+    const invQ = this.camera.quaternion.clone().invert();
+    const axes = [
+      { v: new THREE.Vector3(1, 0, 0), label: 'X', color: '#E0533C' },
+      { v: new THREE.Vector3(0, 1, 0), label: 'Y', color: '#22C55E' },
+      { v: new THREE.Vector3(0, 0, 1), label: 'Z', color: '#38BDF8' }
+    ].map((a) => {
+      a.v.applyQuaternion(invQ);
+      return a;
+    }).sort((a, b) => a.v.z - b.v.z);
+
+    ctx.fillStyle = 'rgba(19, 23, 30, 0.72)';
+    ctx.beginPath();
+    ctx.arc(c, c, sz * 0.44, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.14)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    for (const a of axes) {
+      const ex = c + a.v.x * r;
+      const ey = c - a.v.y * r;
+      ctx.strokeStyle = a.color;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(c, c);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+
+      ctx.fillStyle = a.color;
+      ctx.beginPath();
+      ctx.arc(ex, ey, 11, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '700 11px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(a.label, ex, ey + 0.5);
+    }
+  }
+
+  _frameCamera(view = 'iso') {
+    const [Lx, Ly, Lz] = this.state.domain;
+    const radius = Math.hypot(Lx, Ly, Lz) * 0.52;
+    const target = new THREE.Vector3(0, this.state.groundMounted ? -Ly * 0.22 : 0, 0);
+    if (view === 'xy') this.camera.position.set(0, target.y, radius * 1.45);
+    else if (view === 'xz') this.camera.position.set(0, radius * 1.55, 0.01);
+    else if (view === 'yz') this.camera.position.set(-radius * 1.45, target.y + 0.5, 0);
+    else this.camera.position.set(-radius * 0.82, target.y + radius * 0.52, radius * 1.05);
+    this.controls.target.copy(target);
+    this.controls.update();
+  }
+
+  _startRenderLoop() {
+    const loop = () => {
+      if (this._disposed) return;
+      requestAnimationFrame(loop);
+
+      const dt = Math.min(0.05, this._clock.getDelta());
+      const elapsed = this._clock.elapsedTime;
+
+      if (this.state.running && !this.state.stepping && !this.state.sweepActive) {
+        this._stepLoopTick();
+      }
+
+      if (this.stage) this.stage.update(dt, this.state.uPhysical, this.state.running);
+      if (this.sliceViz) this.sliceViz.tick(elapsed);
+      if (this.streamViz) this.streamViz.tick(elapsed);
+      if (this.surfaceFieldMat) this.surfaceFieldMat.uniforms.uTime.value = elapsed;
+
+      this.controls.update();
+      if (this.pipeline) this.pipeline.render();
+      else this.renderer.render(this.scene, this.camera);
+
+      this._drawAxisGizmo();
+
+      this._fpsFrames++;
+      const now = performance.now();
+      if (now - this._fpsLast >= 500) {
+        const fps = Math.round((this._fpsFrames * 1000) / (now - this._fpsLast));
+        if ($('sb-fps')) $('sb-fps').textContent = `${fps}`;
+        this._fpsFrames = 0;
+        this._fpsLast = now;
+      }
+    };
+    requestAnimationFrame(loop);
+  }
+
+  async runPolarSweep() {
+    if (this.state.sweepActive) return;
+    this.state.sweepActive = true;
+    this.state.running = false;
+    this.polarResults = [];
+    this.state.activeChartTab = 'polar';
+    this._syncChartTabs();
+
+    const startDeg = parseFloat($('s-sweep-start')?.value ?? '0');
+    const endDeg = parseFloat($('s-sweep-end')?.value ?? '12');
+    const count = Math.max(2, Math.min(9, parseInt($('s-sweep-steps')?.value ?? '5', 10)));
+    const iterPerPt = this.hardware?.webgpuSupported ? 240 : 120;
+    const savedAoa = this.state.aoaDeg;
+
+    this.setStatus('Running Polar Sweep', 'busy');
+    this.log(`Starting AoA polar sweep: ${startDeg}° to ${endDeg}° (${count} points, ${iterPerPt} iter/pt)...`, 'info');
+
+    try {
+      for (let i = 0; i < count; i++) {
+        const aoa = startDeg + (i / (count - 1)) * (endDeg - startDeg);
+        this.state.aoaDeg = aoa;
+        this._rebuildTransformedGeometry();
+        await this.prepareSolverOnly();
+
+        const batch = this.hardware?.webgpuSupported ? 24 : 8;
+        for (let step = 0; step < iterPerPt; step += batch) {
+          await this.router.step(batch);
+        }
+        const snap = await this.router.readSnapshot(true);
+        if (snap) {
+          this.lastSnapshot = snap;
+          this._refreshDerivedVisualizations();
+          const t = this.telemetry.ingest(snap, this.voxelResult, this.solverInfo.scaling, {
+            inletDir: this.state.inletDir,
+            isStreamlined: !!this.transformedMesh?.meta?.isStreamlined
+          });
+          this.polarResults.push({
+            param: aoa,
+            cd: t.cd,
+            cl: t.cl,
+            cm: t.cmPitch,
+            ld: t.ldRatio
+          });
+          this._updateTelemetryDOM(t);
+        }
+      }
+      this.log(`Polar sweep complete (${this.polarResults.length} points). Ready to export to 3D Sandbox!`, 'ok');
+      toast('AoA Polar sweep complete — click "Send Polar to Sandbox" to fly it!', 'ok');
+    } catch (err) {
+      this.log(`Sweep failed: ${err.message || err}`, 'err');
+    } finally {
+      this.state.aoaDeg = savedAoa;
+      this.state.sweepActive = false;
+      this.setStatus('Sweep Complete', 'ready');
+    }
+  }
+
+  captureBaselineA() {
+    if (!this.telemetry.latest || !this.lastSnapshot) {
+      toast('Run the solver before capturing Baseline A.', 'warn');
+      return;
+    }
+    this.baselineRunA = {
+      label: `${this.transformedMesh.meta?.label || 'Run A'} (${this.state.aoaDeg}° AoA)`,
+      telemetry: { ...this.telemetry.latest },
+      derived: this.lastSnapshot.derived ? new Float32Array(this.lastSnapshot.derived) : null
+    };
+    const el = $('ab-diff-box');
+    if (el) el.innerHTML = `Baseline A locked: <strong>${this.baselineRunA.label}</strong> (Cd ${this.baselineRunA.telemetry.cd.toFixed(4)}). Modify geometry/flow & run B to compare!`;
+    toast('Baseline A captured for A/B ΔCp comparison', 'ok');
+  }
+
+  compareAgainstBaselineA() {
+    if (!this.baselineRunA || !this.telemetry.latest || !this.lastSnapshot) {
+      toast('Capture Baseline A first, then run Variant B.', 'warn');
+      return;
+    }
+    const runB = {
+      label: `${this.transformedMesh.meta?.label || 'Run B'} (${this.state.aoaDeg}° AoA)`,
+      telemetry: { ...this.telemetry.latest },
+      derived: this.lastSnapshot.derived
+    };
+    this.abDiff = computeABDiff(this.baselineRunA, runB);
+    if (!this.abDiff) return;
+
+    const signCd = this.abDiff.deltaCd <= 0 ? '' : '+';
+    const signCl = this.abDiff.deltaCl >= 0 ? '+' : '';
+    const el = $('ab-diff-box');
+    if (el) {
+      el.innerHTML =
+        `<div><strong>ΔCd:</strong> ${signCd}${this.abDiff.deltaCd.toFixed(4)} (${signCd}${this.abDiff.deltaCdPct.toFixed(1)}%) | <strong>ΔCl:</strong> ${signCl}${this.abDiff.deltaCl.toFixed(4)}</div>` +
+        `<div><strong>ΔDrag:</strong> ${this.abDiff.deltaDragN.toFixed(2)} N | <strong>ΔLift:</strong> ${this.abDiff.deltaLiftN.toFixed(2)} N</div>`;
+    }
+
+    if (this.abDiff.deltaCpField && this.voxelResult) {
+      const [nx, ny, nz] = this.voxelResult.res;
+      if (this.deltaCpTex3D) this.deltaCpTex3D.dispose();
+      this.deltaCpTex3D = new THREE.Data3DTexture(this.abDiff.deltaCpField, nx, ny, nz);
+      this.deltaCpTex3D.format = THREE.RedFormat;
+      this.deltaCpTex3D.type = THREE.FloatType;
+      this.deltaCpTex3D.minFilter = THREE.LinearFilter;
+      this.deltaCpTex3D.magFilter = THREE.LinearFilter;
+      this.deltaCpTex3D.needsUpdate = true;
+      this.surfaceFieldMat.uniforms.uDeltaCpTex.value = this.deltaCpTex3D;
+      this.state.layers.deltaCpMode = true;
+      this._syncLayerVisibility();
+      toast('3D ΔCp Surface Diff overlay activated!', 'ok');
+    }
+  }
+
+  exportToSandboxBridge() {
+    const latest = this.telemetry.latest;
+    const sc = this.solverInfo?.scaling;
+    if (!latest && this.polarResults.length === 0) {
+      toast('Run a CFD simulation or polar sweep first.', 'warn');
+      return;
+    }
+    const rec = publishAeroPolarToSandbox({
+      label: this.transformedMesh?.meta?.label || 'CFD Model',
+      meshType: this.state.meshType,
+      refArea: this.voxelResult?.refArea || 0.5,
+      charLength: this.voxelResult?.charLengthPhys || 1.0,
+      reynolds: sc?.reActual || 1e5,
+      cd0: latest ? latest.cd : this.polarResults[0].cd,
+      cl0: latest ? latest.cl : this.polarResults[0].cl,
+      polar: this.polarResults
+    });
+    if (rec) {
+      toast(`Published "${rec.label}" aero polar to 3D Sandbox! Switch to Sandbox to fly it.`, 'ok');
+      this.log(`Exported CFD aerodynamic polar (${rec.polar.length || 1} operating points) to 3D Sandbox.`, 'ok');
+    }
+  }
+
+  _syncChartTabs() {
+    document.querySelectorAll('[data-chart-tab]').forEach((b) => {
+      const active = b.dataset.chartTab === this.state.activeChartTab;
+      b.classList.toggle('is-active', active);
+      b.setAttribute('aria-selected', active ? 'true' : 'false');
+    });
+    this._redrawActiveChart();
+  }
+
+  _syncUIFromState() {
+    const setVal = (id, v) => { const el = $(id); if (el) el.value = String(v); };
+    const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+
+    setVal('s-preset', this.state.presetKey);
+    setVal('s-naca-code', this.state.nacaCode);
+    setVal('s-ahmed-slant', this.state.ahmedSlantDeg);
+    setTxt('v-ahmed-slant', `${this.state.ahmedSlantDeg}°`);
+    setVal('s-aoa', this.state.aoaDeg);
+    setTxt('v-aoa', `${this.state.aoaDeg}°`);
+    setVal('s-yaw', this.state.yawDeg);
+    setTxt('v-yaw', `${this.state.yawDeg}°`);
+    setVal('s-ride-height', this.state.rideHeightM);
+    setTxt('v-ride-height', `${(this.state.rideHeightM * 1000).toFixed(0)} mm`);
+    setVal('s-phys-speed', this.state.uPhysical);
+    setTxt('v-phys-speed', `${this.state.uPhysical.toFixed(1)} m/s`);
+    setVal('s-fluid', this.state.fluidKey);
+    setVal('s-inlet-dir', this.state.inletDir);
+    setVal('s-grid', this.state.gridTier);
+    setVal('s-solver-mode', this.state.turbulenceModel);
+    setVal('s-steps', this.state.stepsPerFrame);
+    setTxt('v-steps', String(this.state.stepsPerFrame));
+    setVal('s-target-iter', this.state.targetIter);
+    setTxt('v-target-iter', String(this.state.targetIter));
+    setVal('s-material', this.state.materialPreset);
+    setVal('s-quality', this.state.renderQuality);
+
+    const chk = (id, val) => { const el = $(id); if (el) el.checked = !!val; };
+    chk('c-moving-ground', this.state.movingGround);
+    chk('c-abl-profile', this.state.ablProfile);
+    chk('c-amr-enable', this.state.amrEnabled);
+
+    document.querySelectorAll('.cfd-mesh-item').forEach((b) => {
+      const act = b.dataset.mesh === this.state.meshType;
+      b.classList.toggle('is-active', act);
+      b.setAttribute('aria-pressed', act ? 'true' : 'false');
+    });
+
+    const nacaGrp = $('grp-naca-params');
+    if (nacaGrp) nacaGrp.style.display = this.state.meshType === 'airfoil' ? 'block' : 'none';
+    const ahmedGrp = $('grp-ahmed-params');
+    if (ahmedGrp) ahmedGrp.style.display = this.state.meshType === 'ahmed' ? 'block' : 'none';
+
+    this._syncLayerVisibility();
+  }
+
+  _bindUI() {
+    // Responsive drawers
+    const leftDrawer = $('cfd-sidebar');
+    const rightDrawer = $('cfd-results');
+    const scrim = $('ws-scrim');
+    const closeDrawers = () => {
+      leftDrawer?.classList.remove('is-open');
+      rightDrawer?.classList.remove('is-open');
+      scrim?.classList.remove('is-open');
+    };
+    $('ws-toggle-controls')?.addEventListener('click', () => {
+      const open = !leftDrawer.classList.contains('is-open');
+      closeDrawers();
+      if (open) { leftDrawer.classList.add('is-open'); scrim?.classList.add('is-open'); }
+    });
+    $('ws-toggle-results')?.addEventListener('click', () => {
+      const open = !rightDrawer.classList.contains('is-open');
+      closeDrawers();
+      if (open) { rightDrawer.classList.add('is-open'); scrim?.classList.add('is-open'); }
+    });
+    $('ws-close-controls')?.addEventListener('click', closeDrawers);
+    $('ws-close-results')?.addEventListener('click', closeDrawers);
+    scrim?.addEventListener('click', closeDrawers);
+
+    // Topbar actions
+    $('btn-quick-run')?.addEventListener('click', () => this.prepareAndRun());
+    $('btn-setup-run')?.addEventListener('click', () => this.prepareAndRun());
+    $('btn-run')?.addEventListener('click', () => {
+      if (!this.solverInfo) this.prepareAndRun();
+      else { this.state.running = true; this.setStatus('Solving', 'running'); }
+    });
+    $('btn-pause')?.addEventListener('click', () => {
+      this.state.running = false;
+      this.setStatus('Paused', 'ready');
+    });
+    $('btn-reset')?.addEventListener('click', () => this.prepareSolverOnly());
+    $('btn-screenshot')?.addEventListener('click', () => {
+      if (this.pipeline) this.pipeline.render();
+      const url = this.renderer.domElement.toDataURL('image/png');
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `windsim_cfd_${this.state.meshType}_iter${this.state.iteration}.png`;
+      a.click();
+    });
+
+    // Presets & Built-in parametric geometry buttons
+    $('s-preset')?.addEventListener('change', (e) => this.applyPreset(e.target.value, false));
+    document.querySelectorAll('.cfd-mesh-item').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.state.meshType = btn.dataset.mesh;
+        this.state.groundMounted = this.state.meshType === 'ahmed' || this.state.meshType === 'drivaer';
+        this.state.movingGround = this.state.groundMounted;
+        this._syncUIFromState();
+        this._rebuildTransformedGeometry();
+      });
+    });
+
+    // Parametric controls
+    $('s-naca-code')?.addEventListener('change', (e) => {
+      this.state.nacaCode = e.target.value.trim() || '0012';
+      this._rebuildTransformedGeometry();
+    });
+    $('s-ahmed-slant')?.addEventListener('input', (e) => {
+      this.state.ahmedSlantDeg = parseFloat(e.target.value);
+      if ($('v-ahmed-slant')) $('v-ahmed-slant').textContent = `${this.state.ahmedSlantDeg}°`;
+      this._rebuildTransformedGeometry();
+    });
+    $('s-aoa')?.addEventListener('input', (e) => {
+      this.state.aoaDeg = parseFloat(e.target.value);
+      if ($('v-aoa')) $('v-aoa').textContent = `${this.state.aoaDeg}°`;
+      this._rebuildTransformedGeometry();
+    });
+    $('s-yaw')?.addEventListener('input', (e) => {
+      this.state.yawDeg = parseFloat(e.target.value);
+      if ($('v-yaw')) $('v-yaw').textContent = `${this.state.yawDeg}°`;
+      this._rebuildTransformedGeometry();
+    });
+    $('s-ride-height')?.addEventListener('input', (e) => {
+      this.state.rideHeightM = parseFloat(e.target.value);
+      if ($('v-ride-height')) $('v-ride-height').textContent = `${(this.state.rideHeightM * 1000).toFixed(0)} mm`;
+      this._rebuildTransformedGeometry();
+    });
+
+    // CAD File Import (STEP / IGES / BREP / STL / GLB / OBJ / PLY)
+    $('file-upload')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      if (!file) return;
+      this.setStatus('Importing CAD', 'busy');
+      try {
+        const loaded = await loadCADFile(file);
+        this.state.customRawMesh = loaded;
+        this.state.meshType = 'custom';
+        this.state.cadUnit = loaded.guessedUnit;
+        this.state.fitToTunnel = true;
+        if ($('s-cad-unit')) $('s-cad-unit').value = loaded.guessedUnit;
+        this._syncUIFromState();
+        this._rebuildTransformedGeometry();
+        this.log(`Imported ${file.name} (${loaded.triangleCount.toLocaleString()} tris, auto unit: ${loaded.guessedUnit})`, 'ok');
+        toast(`Loaded ${file.name} (${loaded.triangleCount.toLocaleString()} triangles)`, 'ok');
+        this.setStatus('CAD Ready', 'ready');
+      } catch (err) {
+        this.setStatus('Import Failed', 'error');
+        this.log(`CAD import error: ${err.message || err}`, 'err');
+        toast(err.message || 'CAD import failed', 'err');
+      }
+      e.target.value = '';
+    });
+    $('s-cad-unit')?.addEventListener('change', (e) => {
+      this.state.cadUnit = e.target.value;
+      this.state.fitToTunnel = false;
+      this._rebuildTransformedGeometry();
+    });
+
+    // Flow, Solver & Studio Controls
+    $('s-phys-speed')?.addEventListener('input', (e) => {
+      this.state.uPhysical = parseFloat(e.target.value);
+      if ($('v-phys-speed')) $('v-phys-speed').textContent = `${this.state.uPhysical.toFixed(1)} m/s`;
+    });
+    $('s-fluid')?.addEventListener('change', (e) => { this.state.fluidKey = e.target.value; });
+    $('s-inlet-dir')?.addEventListener('change', (e) => {
+      this.state.inletDir = e.target.value;
+      this._rebuildTransformedGeometry();
+    });
+    $('c-moving-ground')?.addEventListener('change', (e) => {
+      this.state.movingGround = e.target.checked;
+      this.stage.rebuild(this.state.domain, this.state.inletDir, this.state.movingGround, !this.state.groundMounted);
+    });
+    $('c-abl-profile')?.addEventListener('change', (e) => { this.state.ablProfile = e.target.checked; });
+    $('s-grid')?.addEventListener('change', (e) => { this.state.gridTier = parseInt(e.target.value, 10); });
+    $('s-solver-mode')?.addEventListener('change', (e) => { this.state.turbulenceModel = e.target.value; });
+    $('c-amr-enable')?.addEventListener('change', (e) => { this.state.amrEnabled = e.target.checked; });
+    $('s-steps')?.addEventListener('input', (e) => {
+      this.state.stepsPerFrame = parseInt(e.target.value, 10);
+      if ($('v-steps')) $('v-steps').textContent = String(this.state.stepsPerFrame);
+    });
+    $('s-target-iter')?.addEventListener('input', (e) => {
+      this.state.targetIter = parseInt(e.target.value, 10);
+      if ($('v-target-iter')) $('v-target-iter').textContent = String(this.state.targetIter);
+    });
+    $('s-material')?.addEventListener('change', (e) => {
+      this.state.materialPreset = e.target.value;
+      if (this.pbrMat) this.pbrMat.dispose();
+      this.pbrMat = createSpecimenPBRMaterial(this.state.materialPreset);
+      this._syncLayerVisibility();
+    });
+    $('s-quality')?.addEventListener('change', (e) => {
+      this.state.renderQuality = e.target.value;
+      if (this.pipeline) this.pipeline.setQuality(this.state.renderQuality);
+    });
+
+    // Composable Multi-Layer Viewport Toolbar
+    document.querySelectorAll('[data-layer]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const k = btn.dataset.layer;
+        this.state.layers[k] = !this.state.layers[k];
+        if (k === 'surfaceField' && this.state.layers.surfaceField) this.state.layers.deltaCpMode = false;
+        this._syncLayerVisibility();
+        if (k === 'vortexIso' || k === 'streamtubes' || k === 'sliceVectors') {
+          this._refreshDerivedVisualizations();
+        }
+      });
+    });
+
+    // Visualization settings
+    $('s-field')?.addEventListener('change', (e) => {
+      this.state.sliceFieldMode = parseInt(e.target.value, 10);
+      this._syncLayerVisibility();
+    });
+    $('s-colormap')?.addEventListener('change', (e) => {
+      this.state.sliceColormap = e.target.value;
+      this.sliceViz.setColormap(this.state.sliceColormap);
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations();
+    });
+    $('s-surface-cmap')?.addEventListener('change', (e) => {
+      this.state.surfaceColormap = e.target.value;
+      this.surfaceFieldMat.setColormap(this.state.surfaceColormap);
+      this._updateLegend();
+    });
+    document.querySelectorAll('[data-axis]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.state.sliceAxis = btn.dataset.axis;
+        document.querySelectorAll('[data-axis]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        this._syncLayerVisibility();
+      });
+    });
+    $('s-slice-pos')?.addEventListener('input', (e) => {
+      this.state.slicePosNorm = parseFloat(e.target.value);
+      if ($('v-slice-pos')) $('v-slice-pos').textContent = `${Math.round(this.state.slicePosNorm * 100)}%`;
+      this._syncLayerVisibility();
+    });
+    $('s-slice-oblique')?.addEventListener('input', (e) => {
+      this.state.sliceObliqueDeg = parseFloat(e.target.value);
+      if ($('v-slice-oblique')) $('v-slice-oblique').textContent = `${this.state.sliceObliqueDeg}°`;
+      this._syncLayerVisibility();
+    });
+    $('s-vortex-mode')?.addEventListener('change', (e) => {
+      this.state.vortexMode = e.target.value;
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations();
+    });
+    $('s-vortex-thresh')?.addEventListener('input', (e) => {
+      this.state.vortexThreshold = parseFloat(e.target.value);
+      if ($('v-vortex-thresh')) $('v-vortex-thresh').textContent = `${Math.round(this.state.vortexThreshold * 100)}%`;
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations();
+    });
+    $('s-stream-rake')?.addEventListener('change', (e) => {
+      this.state.streamRake = e.target.value;
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations();
+    });
+
+    // Camera Presets
+    document.querySelectorAll('[data-cfd-view]').forEach((btn) => {
+      btn.addEventListener('click', () => this._frameCamera(btn.dataset.cfdView));
+    });
+    window.addEventListener('keydown', (e) => {
+      if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.key === 'f' || e.key === 'F') this._frameCamera('iso');
+      else if (e.key === ' ') {
+        e.preventDefault();
+        this.state.running = !this.state.running;
+        this.setStatus(this.state.running ? 'Solving' : 'Paused', this.state.running ? 'running' : 'ready');
+      }
+    });
+
+    // Chart Tabs
+    document.querySelectorAll('[data-chart-tab]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        this.state.activeChartTab = btn.dataset.chartTab;
+        this._syncChartTabs();
+      });
+    });
+
+    // Sweeps, A/B Diff & Sandbox Bridge
+    $('btn-run-sweep')?.addEventListener('click', () => this.runPolarSweep());
+    $('btn-capture-a')?.addEventListener('click', () => this.captureBaselineA());
+    $('btn-compare-ab')?.addEventListener('click', () => this.compareAgainstBaselineA());
+    $('btn-send-sandbox')?.addEventListener('click', () => this.exportToSandboxBridge());
+
+    // Industrial Export Suite (VTK .vti, CSV, Engineering HTML Report)
+    $('btn-export-vtk')?.addEventListener('click', () => {
+      if (!this.lastSnapshot || !this.voxelResult || !this.solverInfo) {
+        toast('Run the solver first before exporting VTK.', 'warn');
+        return;
+      }
+      const xml = buildVTKImageDataXML(this.lastSnapshot, this.voxelResult, this.solverInfo.scaling);
+      triggerFileDownload(xml, `windsim_${this.state.meshType}_iter${this.state.iteration}.vti`, 'application/xml');
+      toast('Exported ParaView VTK ImageData (.vti)', 'ok');
+    });
+    $('btn-export-csv')?.addEventListener('click', () => {
+      const rows = this.telemetry.history.map((h) => [
+        h.iteration, h.cd.toFixed(5), h.cdPressure.toFixed(5), h.cdViscous.toFixed(5),
+        h.cl.toFixed(5), h.cs.toFixed(5), h.cmPitch.toFixed(5), h.dragN.toFixed(4), h.liftN.toFixed(4),
+        h.residuals.continuity.toExponential(3)
+      ]);
+      const csv = buildCSVTable(['iter', 'Cd', 'Cd_pressure', 'Cd_viscous', 'Cl', 'Cs', 'Cm', 'Drag_N', 'Lift_N', 'Res_rho'], rows);
+      triggerFileDownload(csv, `windsim_${this.state.meshType}_telemetry.csv`, 'text/csv');
+      toast('Exported aerodynamic CSV telemetry', 'ok');
+    });
+    $('btn-export-report')?.addEventListener('click', () => {
+      if (this.pipeline) this.pipeline.render();
+      const shot = this.renderer.domElement.toDataURL('image/png');
+      const html = buildEngineeringReportHTML(
+        { label: this.transformedMesh?.meta?.label, backend: this.router.adapterName },
+        this.telemetry.latest,
+        this.solverInfo?.scaling,
+        shot
+      );
+      triggerFileDownload(html, `windsim_report_${this.state.meshType}.html`, 'text/html');
+      toast('Exported Engineering HTML Report', 'ok');
+    });
+  }
+}
+
+const app = new WindSimCFDV3();
+window.WindSimCFDV3 = app;
+app.boot().catch((err) => console.error('[WindSim CFD v3 Boot Error]', err));

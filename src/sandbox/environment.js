@@ -39,7 +39,7 @@
     }
 
     var tex = new THREE.CanvasTexture(canvas);
-    tex.encoding = THREE.sRGBEncoding;
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     return tex;
   }
@@ -110,7 +110,7 @@
     ctx.fillText('2 m', cx + 150, cy - 160);
 
     var tex = new THREE.CanvasTexture(c);
-    tex.encoding = THREE.sRGBEncoding;
+    tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 4;
     return tex;
   }
@@ -146,7 +146,7 @@
     ctx.stroke();
 
     var tex = new THREE.CanvasTexture(c);
-    tex.encoding = THREE.sRGBEncoding;
+    tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
@@ -185,19 +185,21 @@
       ctx.fillRect(0, i * sh, w, sh + 1);
     }
     var tex = new THREE.CanvasTexture(c);
-    tex.encoding = THREE.sRGBEncoding;
+    tex.colorSpace = THREE.SRGBColorSpace;
     return tex;
   }
 
   function createSkyDome(scene) {
-    var skyGeo = new THREE.SphereGeometry(1800, 32, 20);
+    var skyGeo = new THREE.SphereGeometry(1800, 48, 28);
     var uniforms = {
-      uZenithColor: { value: new THREE.Color(0x5b8fc9) },
-      uMidColor: { value: new THREE.Color(0xafcce6) },
-      uHorizonColor: { value: new THREE.Color(0xe5edf2) },
-      uGroundColor: { value: new THREE.Color(0xc8d2d9) },
+      uZenithColor: { value: new THREE.Color(0x3a73b8) },
+      uMidColor: { value: new THREE.Color(0x98bfe3) },
+      uHorizonColor: { value: new THREE.Color(0xe4edf4) },
+      uGroundColor: { value: new THREE.Color(0xc2ccd4) },
       uSunDir: { value: new THREE.Vector3(26, 38, 20).normalize() },
-      uSunColor: { value: new THREE.Color(0xfff6e3) }
+      uSunColor: { value: new THREE.Color(0xfff5de) },
+      uCloudOffset: { value: new THREE.Vector2(0, 0) },
+      uCloudCover: { value: 0.44 }
     };
 
     var skyMat = new THREE.ShaderMaterial({
@@ -219,23 +221,57 @@
         'uniform vec3 uGroundColor;',
         'uniform vec3 uSunDir;',
         'uniform vec3 uSunColor;',
+        'uniform vec2 uCloudOffset;',
+        'uniform float uCloudCover;',
         'varying vec3 vWorldDir;',
+        'float hash21(vec2 p) {',
+        '  p = fract(p * vec2(123.34, 456.21));',
+        '  p += dot(p, p + 45.32);',
+        '  return fract(p.x * p.y);',
+        '}',
+        'float noise2(vec2 p) {',
+        '  vec2 i = floor(p);',
+        '  vec2 f = fract(p);',
+        '  f = f * f * (3.0 - 2.0 * f);',
+        '  return mix(mix(hash21(i), hash21(i + vec2(1.0, 0.0)), f.x),',
+        '             mix(hash21(i + vec2(0.0, 1.0)), hash21(i + vec2(1.0, 1.0)), f.x), f.y);',
+        '}',
+        'float fbm(vec2 p) {',
+        '  float v = 0.0; float a = 0.5;',
+        '  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);',
+        '  for (int i = 0; i < 5; i++) {',
+        '    v += a * noise2(p);',
+        '    p = rot * p * 2.04 + vec2(11.3, 7.1);',
+        '    a *= 0.5;',
+        '  }',
+        '  return v;',
+        '}',
         'void main() {',
         '  vec3 dir = normalize(vWorldDir);',
         '  float h = dir.y;',
+        '  vec3 sunD = normalize(uSunDir);',
+        '  float sunDot = clamp(dot(dir, sunD), 0.0001, 1.0);',
         '  vec3 col;',
         '  if (h >= 0.0) {',
-        '    float tLow = smoothstep(0.0, 0.24, h);',
-        '    float tHigh = smoothstep(0.18, 0.88, h);',
-        '    col = mix(uHorizonColor, uMidColor, tLow);',
-        '    col = mix(col, uZenithColor, tHigh);',
-        '    float sunDot = max(dot(dir, normalize(uSunDir)), 0.0);',
-        '    float halo = pow(sunDot, 12.0) * 0.22 + pow(sunDot, 220.0) * 0.65;',
-        '    col += uSunColor * halo * smoothstep(-0.02, 0.08, h);',
+        '    float rayleigh = pow(clamp(h, 0.0001, 1.0), 0.52);',
+        '    col = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.28, h));',
+        '    col = mix(col, uZenithColor, rayleigh);',
+        '    float mie = pow(sunDot, 6.0) * 0.22 + pow(sunDot, 36.0) * 0.34 + pow(sunDot, 180.0) * 1.15;',
+        '    col += uSunColor * mie * smoothstep(-0.02, 0.06, h);',
+        '    if (h > 0.025) {',
+        '      vec2 cloudUv = (dir.xz / (h + 0.14)) * 1.35 + uCloudOffset;',
+        '      float n = fbm(cloudUv);',
+        '      float detail = fbm(cloudUv * 2.4 - uCloudOffset * 0.6);',
+        '      float density = smoothstep(0.66 - uCloudCover * 0.36, 0.86 - uCloudCover * 0.14, n * 0.78 + detail * 0.26);',
+        '      float horizonFade = smoothstep(0.03, 0.22, h);',
+        '      float sunRim = pow(sunDot, 4.0) * 0.28;',
+        '      vec3 cloudLight = mix(vec3(0.76, 0.81, 0.88), vec3(1.0, 0.98, 0.94) + uSunColor * sunRim, smoothstep(0.15, 0.75, n));',
+        '      col = mix(col, cloudLight, density * horizonFade * 0.82);',
+        '    }',
         '  } else {',
         '    col = mix(uHorizonColor, uGroundColor, smoothstep(0.0, -0.35, h));',
         '  }',
-        '  gl_FragColor = vec4(col, 1.0);',
+        '  gl_FragColor = vec4(clamp(col, 0.0, 4.0), 1.0);',
         '}'
       ].join('\n')
     });
@@ -245,6 +281,176 @@
     mesh.renderOrder = -100;
     scene.add(mesh);
     return { mesh: mesh, uniforms: uniforms };
+  }
+
+  function createHorizonSilhouette(scene) {
+    var segs = 128;
+    var radius = 295;
+    var geo = new THREE.CylinderGeometry(radius, radius + 14, 34, segs, 4, true);
+    var pos = geo.attributes.position;
+    for (var i = 0; i < pos.count; i += 1) {
+      var x = pos.getX(i);
+      var y = pos.getY(i);
+      var z = pos.getZ(i);
+      if (y > 0) {
+        var ang = Math.atan2(z, x);
+        var ridge =
+          Math.sin(ang * 3.0 + 0.4) * 7.5 +
+          Math.sin(ang * 7.0 - 1.2) * 4.2 +
+          Math.cos(ang * 13.0 + 2.1) * 2.1 +
+          Math.sin(ang * 23.0) * 0.9;
+        var normH = clamp((y + 17) / 34, 0, 1);
+        pos.setY(i, Math.max(-1.0, (10.0 + ridge) * normH));
+      } else {
+        pos.setY(i, -2.5);
+      }
+    }
+    geo.computeVertexNormals();
+    var mat = new THREE.MeshStandardMaterial({
+      color: 0x8ea0ae,
+      roughness: 0.95,
+      metalness: 0.0,
+      side: THREE.BackSide
+    });
+    var mesh = new THREE.Mesh(geo, mat);
+    mesh.position.y = 0;
+    mesh.receiveShadow = false;
+    scene.add(mesh);
+    return { mesh: mesh, material: mat };
+  }
+
+  function createInstancedGrass(scene) {
+    var count = 20000;
+    var bladeGeo = new THREE.BufferGeometry();
+    var verts = new Float32Array([
+      -0.018, 0.0, 0.0,
+       0.018, 0.0, 0.0,
+      -0.011, 0.09, 0.008,
+       0.011, 0.09, 0.008,
+       0.0,   0.19, 0.022
+    ]);
+    bladeGeo.setAttribute('position', new THREE.BufferAttribute(verts, 3));
+    bladeGeo.setIndex([0, 1, 2, 1, 3, 2, 2, 3, 4]);
+    bladeGeo.computeVertexNormals();
+
+    var uniforms = {
+      uTime: { value: 0 },
+      uWindDir: { value: new THREE.Vector2(1, 0) },
+      uWindStrength: { value: 0.35 },
+      uBaseColor: { value: new THREE.Color(0x2d4c24) },
+      uTipColor: { value: new THREE.Color(0x638f3d) }
+    };
+
+    var mat = new THREE.ShaderMaterial({
+      uniforms: uniforms,
+      side: THREE.DoubleSide,
+      vertexShader: [
+        'uniform float uTime;',
+        'uniform vec2 uWindDir;',
+        'uniform float uWindStrength;',
+        'varying float vH;',
+        'varying float vVar;',
+        'void main() {',
+        '  vH = clamp(position.y / 0.19, 0.0, 1.0);',
+        '  vec4 worldBase = instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0);',
+        '  vVar = fract(sin(dot(worldBase.xz, vec2(12.9898, 78.233))) * 43758.5453);',
+        '  vec3 localPos = position;',
+        '  float gust = sin(dot(worldBase.xz, uWindDir) * 0.24 - uTime * (2.6 + uWindStrength * 4.5) + vVar * 4.0);',
+        '  float sway = (0.35 + 0.65 * gust) * uWindStrength * vH * vH * 0.18;',
+        '  vec4 worldPos = instanceMatrix * vec4(localPos, 1.0);',
+        '  worldPos.x += uWindDir.x * sway;',
+        '  worldPos.z += uWindDir.y * sway;',
+        '  worldPos.y -= abs(sway) * 0.25;',
+        '  gl_Position = projectionMatrix * viewMatrix * worldPos;',
+        '}'
+      ].join('\n'),
+      fragmentShader: [
+        'uniform vec3 uBaseColor;',
+        'uniform vec3 uTipColor;',
+        'varying float vH;',
+        'varying float vVar;',
+        'void main() {',
+        '  vec3 col = mix(uBaseColor, uTipColor, smoothstep(0.0, 1.0, vH));',
+        '  col *= (0.86 + 0.28 * vVar);',
+        '  gl_FragColor = vec4(col, 1.0);',
+        '}'
+      ].join('\n')
+    });
+
+    var mesh = new THREE.InstancedMesh(bladeGeo, mat, count);
+    mesh.frustumCulled = false;
+    var dummy = new THREE.Object3D();
+    var seed = 4219;
+    function rand() {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      return seed / 4294967296;
+    }
+    for (var i = 0; i < count; i += 1) {
+      var r = 1.25 + Math.pow(rand(), 0.72) * 35.0;
+      var a = rand() * Math.PI * 2;
+      dummy.position.set(Math.cos(a) * r, 0.0, Math.sin(a) * r);
+      dummy.rotation.set((rand() - 0.5) * 0.22, rand() * Math.PI * 2, (rand() - 0.5) * 0.22);
+      var sc = 0.65 + rand() * 0.85;
+      dummy.scale.set(sc, sc * (0.75 + rand() * 0.65), sc);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(i, dummy.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+    scene.add(mesh);
+    return { mesh: mesh, uniforms: uniforms };
+  }
+
+  // Bake a clean, NaN-free bounded-HDR outdoor sky + sun + ground bounce into PMREM IBL
+  // (replaces the old indoor studio_small_09_1k.hdr mismatch AND prevents HalfFloat overflow!)
+  function bakeOutdoorIBL(renderer, scene) {
+    if (!THREE.PMREMGenerator || !renderer) return null;
+    try {
+      var pmrem = new THREE.PMREMGenerator(renderer);
+      var skyScene = new THREE.Scene();
+      var domeGeo = new THREE.SphereGeometry(50, 32, 16);
+      var domeMat = new THREE.ShaderMaterial({
+        side: THREE.BackSide,
+        depthWrite: false,
+        uniforms: {
+          uSunDir: { value: new THREE.Vector3(26, 38, 20).normalize() }
+        },
+        vertexShader: [
+          'varying vec3 vDir;',
+          'void main() {',
+          '  vDir = normalize(position);',
+          '  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);',
+          '}'
+        ].join('\n'),
+        fragmentShader: [
+          'uniform vec3 uSunDir;',
+          'varying vec3 vDir;',
+          'void main() {',
+          '  vec3 d = normalize(vDir);',
+          '  float h = d.y;',
+          '  float sDot = clamp(dot(d, normalize(uSunDir)), 0.0001, 1.0);',
+          '  vec3 zenith = vec3(0.24, 0.48, 0.82);',
+          '  vec3 horizon = vec3(0.86, 0.91, 0.96);',
+          '  vec3 ground = vec3(0.32, 0.38, 0.30);',
+          '  vec3 col = h >= 0.0',
+          '    ? mix(horizon, zenith, pow(clamp(h, 0.0001, 1.0), 0.55))',
+          '    : mix(horizon * 0.72, ground, smoothstep(0.0, -0.4, h));',
+          '  col += vec3(3.6, 3.3, 2.8) * (pow(sDot, 64.0) * 0.85 + pow(sDot, 8.0) * 0.18) * smoothstep(-0.05, 0.08, h);',
+          '  gl_FragColor = vec4(clamp(col, 0.0, 5.0), 1.0);',
+          '}'
+        ].join('\n')
+      });
+      var domeMesh = new THREE.Mesh(domeGeo, domeMat);
+      skyScene.add(domeMesh);
+
+      var envRT = pmrem.fromScene(skyScene, 0.04);
+      pmrem.dispose();
+      domeGeo.dispose();
+      domeMat.dispose();
+      scene.environment = envRT.texture;
+      return envRT;
+    } catch (_e) {
+      return null;
+    }
   }
 
   // Infinite Anti-Aliased Multi-Scale Power-of-10 Grid Shader (Evan Wallace / Ben Golus fwidth technique)
@@ -593,24 +799,31 @@
 
   function install(scene, groundGroup) {
     var sky = createSkyDome(scene);
+    var horizon = createHorizonSilhouette(scene);
+    var grass = createInstancedGrass(scene);
     var grid = createMultiScaleGrid(groundGroup);
     var landmarks = createRangeLandmarks(scene);
     var footprint = createFootprintAnchor(scene);
     var ripples = createImpactRipples(scene);
 
-    // Match exponential horizon fog seamlessly to sky horizon color
-    var horizonDay = new THREE.Color(0xe5edf2);
-    var horizonStorm = new THREE.Color(0xbac6d0);
-    var zenithDay = new THREE.Color(0x5b8fc9);
-    var zenithStorm = new THREE.Color(0x4c6278);
-    var midDay = new THREE.Color(0xafcce6);
-    var midStorm = new THREE.Color(0x8fa3b4);
+    var horizonDay = new THREE.Color(0xe4edf4);
+    var horizonStorm = new THREE.Color(0xb4c2ce);
+    var zenithDay = new THREE.Color(0x3a73b8);
+    var zenithStorm = new THREE.Color(0x455b70);
+    var midDay = new THREE.Color(0x98bfe3);
+    var midStorm = new THREE.Color(0x889cb0);
     var fogColor = horizonDay.clone();
     scene.background = fogColor;
-    scene.fog = new THREE.FogExp2(fogColor.getHex(), 0.0026);
+    scene.fog = new THREE.FogExp2(fogColor.getHex(), 0.0024);
 
     function updateSurfaceTheme(surfKey) {
-      // Adjust multi-scale grid contrast cleanly for light (ice/concrete/sand) vs dark (water/grass) grounds
+      grass.mesh.visible = surfKey === 'grass';
+      if (horizon && horizon.material) {
+        if (surfKey === 'ice') horizon.material.color.setHex(0xb4c5d4);
+        else if (surfKey === 'sand') horizon.material.color.setHex(0xb8a892);
+        else if (surfKey === 'water') horizon.material.color.setHex(0x839cb0);
+        else horizon.material.color.setHex(0x859994);
+      }
       if (surfKey === 'water') {
         grid.uniforms.uLineColor.value.setHex(0xe8f4fc);
         grid.uniforms.uMajorColor.value.setHex(0xffffff);
@@ -636,42 +849,50 @@
       var dt = params.dt || 1 / 60;
       var showGuides = params.showGuides !== false;
 
-      // Sky Dome follows camera position so it acts as an infinite celestial sphere
       if (camPos) {
         sky.mesh.position.set(camPos.x, 0, camPos.z);
+        horizon.mesh.position.set(camPos.x, 0, camPos.z);
         grid.uniforms.uCameraPos.value.set(camPos.x, camPos.y, camPos.z);
       }
       grid.uniforms.uCameraDist.value = camDist;
       grid.uniforms.uFadeRadius.value = clamp(Math.max(120, camDist * 9), 120, 310);
 
-      // Subtle atmospheric storm tinting at gale/hurricane speeds while preserving clean readability
+      var azRadWind = (wind.azim || 0) * (Math.PI / 180);
+      var wDirX = Math.sin(azRadWind);
+      var wDirZ = Math.cos(azRadWind);
+      var cloudSpd = 0.008 + clamp(wind.speed, 0, 60) * 0.0014;
+      sky.uniforms.uCloudOffset.value.x += wDirX * cloudSpd * dt;
+      sky.uniforms.uCloudOffset.value.y += wDirZ * cloudSpd * dt;
+      sky.uniforms.uCloudCover.value = 0.42 + clamp((wind.speed - 15) / 45, 0, 0.32);
+
+      if (grass.mesh.visible) {
+        grass.uniforms.uTime.value = time;
+        grass.uniforms.uWindDir.value.set(wDirX, wDirZ);
+        grass.uniforms.uWindStrength.value = clamp(wind.speed / 22.0, 0.06, 1.8);
+      }
+
       var stormT = clamp((wind.speed - 22) / 36, 0, 1);
       sky.uniforms.uHorizonColor.value.copy(horizonDay).lerp(horizonStorm, stormT);
       sky.uniforms.uMidColor.value.copy(midDay).lerp(midStorm, stormT);
       sky.uniforms.uZenithColor.value.copy(zenithDay).lerp(zenithStorm, stormT);
       fogColor.copy(sky.uniforms.uHorizonColor.value);
       scene.fog.color.copy(fogColor);
-      scene.fog.density = 0.0023 + stormT * 0.0011;
+      scene.fog.density = 0.0021 + stormT * 0.0010;
 
-      // Range landmarks visibility & live windsock animation
       landmarks.group.visible = showGuides;
       if (showGuides) {
-        // Point windsock downwind: wind.azim = 0 -> +Z, 90 -> +X (matches physics.js)
         var azRad = (wind.azim || 0) * (Math.PI / 180);
         var flutter = (0.04 + Math.min(0.14, wind.speed * 0.003)) * Math.sin(time * (4.0 + wind.speed * 0.35));
         landmarks.windsockPivot.rotation.y = azRad + flutter;
-        // Droop when calm (0 m/s -> 72 deg down), taut horizontal when >= 14 m/s
         var inflation = clamp(wind.speed / 14.0, 0, 1);
         var droop = (1 - inflation) * 1.18 + Math.sin(time * (5.2 + wind.speed * 0.42)) * 0.06 * (0.3 + inflation);
         landmarks.windsockCone.rotation.x = droop;
 
-        // Billboard human-scale tag smoothly toward camera
         if (camPos && landmarks.scaleTag) {
           landmarks.scaleTag.lookAt(camPos.x, landmarks.scaleTag.position.y, camPos.z);
         }
       }
 
-      // Ground Footprint Contact Shadow Disc & Target Ring directly underneath object
       if (bodyPos) {
         var alt = Math.max(0, bodyPos.y - objRadius);
         var baseDiam = Math.max(objRadius * 2.4, Math.min(camDist * 0.045, 1.4));
@@ -689,8 +910,11 @@
     return {
       update: update,
       updateSurfaceTheme: updateSurfaceTheme,
+      bakeOutdoorIBL: function (renderer) { return bakeOutdoorIBL(renderer, scene); },
       resetRipples: ripples.reset,
       sky: sky,
+      horizon: horizon,
+      grass: grass,
       grid: grid,
       landmarks: landmarks,
       footprint: footprint

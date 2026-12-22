@@ -621,6 +621,48 @@
     }
   };
 
+  // Sandbox <-> CFD Lab Aerodynamic Polar Bridge:
+  // If the user solved a CAD model/polar in CFD Lab v3 and clicked "Send Aero Polar to 3D Sandbox",
+  // dynamically register it as a launchable aerodynamic object with CFD-calibrated Cd0 & lift curve!
+  try {
+    if (typeof globalThis !== 'undefined' && globalThis.localStorage) {
+      var rawPolar = globalThis.localStorage.getItem('windsim_cfd_aero_polar_v3');
+      if (rawPolar) {
+        var cfdRec = JSON.parse(rawPolar);
+        if (cfdRec && cfdRec.version === 3) {
+          var cfdArea = Math.max(0.02, Math.min(3.5, Number(cfdRec.refArea) || 0.45));
+          var cfdL = Math.max(0.15, Math.min(2.5, Number(cfdRec.charLength) || 0.85));
+          var cfdCd0 = Math.max(0.03, Math.min(2.5, Math.abs(Number(cfdRec.cd0)) || 0.32));
+          var cfdMass = Math.max(0.25, cfdArea * 3.8);
+          OBJ_DEFS.cfd_imported = {
+            label: 'CFD Solved: ' + String(cfdRec.label || 'Custom Model').slice(0, 28),
+            mass: cfdMass,
+            r: cfdL * 0.35,
+            area: cfdArea,
+            Cd0: cfdCd0,
+            crO: 0.42,
+            col: 0xc4452b,
+            shape: cfdRec.meshType === 'airfoil' ? 'disc' : (cfdRec.meshType === 'sphere' ? 'sphere' : 'box'),
+            texture: 'crate',
+            dims: [cfdL, cfdL * 0.28, cfdL * 0.65],
+            inertia: boxInertia(cfdL, cfdL * 0.28, cfdL * 0.65, cfdMass),
+            aero: {
+              model: cfdRec.meshType === 'airfoil' ? 'disc' : 'bluff',
+              refAxis: 'y',
+              cp: [0, 0, 0],
+              chord: cfdL,
+              spinLift: 0.14,
+              cfdPolar: Array.isArray(cfdRec.polar) ? cfdRec.polar : []
+            },
+            ground: { mode: 'slide', muS: 0.9, muK: 0.85, muR: 0.4, bounce: 0.6, settle: 2.0, yawDamp: 2.0 }
+          };
+        }
+      }
+    }
+  } catch (_bridgeErr) {
+    // Ignore storage access errors in headless/private modes
+  }
+
   var api = {
     TAU: TAU,
     RHO0: RHO0,
