@@ -545,7 +545,7 @@ export class WebGPULBMSolver {
     u32[19] = grid.boundaryCount;
 
     f32[20] = Math.max(0.0, Math.min(0.08, this.config.turbIntensity ?? 0.0));
-    f32[21] = Math.max(1.0, Math.min(1.65, this.config.w3Cumulant ?? 1.35));
+    f32[21] = Math.max(0.85, Math.min(1.0, this.config.w3Cumulant ?? 1.0));
     f32[22] = 0.0;
     f32[23] = 0.0;
 

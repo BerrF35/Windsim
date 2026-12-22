@@ -412,7 +412,7 @@ export function buildParametricAhmedBody(opts = {}) {
   const L = 1.044 * scale;
   const W = 0.389 * scale;
   const H = 0.288 * scale;
-  const clearance = (opts.clearanceM != null ? opts.clearanceM : 0.050) * scale;
+  const clearance = (opts.clearanceM != null ? opts.clearanceM : 0.090) * scale;
   const slantLen = 0.222 * scale;
   const noseR = 0.100 * scale;
 

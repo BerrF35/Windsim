@@ -34,7 +34,7 @@ const _ks = new Float32Array(27);
 const _ix = new Float32Array(27);
 const _iy = new Float32Array(27);
 
-export function collideCumulant27(f, rho, ux, uy, uz, w1, w3 = 1.35) {
+export function collideCumulant27(f, rho, ux, uy, uz, w1, w3 = 1.0) {
   const invRho = 1.0 / (rho > 1e-6 ? rho : 1e-6);
 
   // Pass 1: Z-axis 1D central moments
@@ -489,7 +489,7 @@ export class CPULBMSolverV3 {
     const movingGround = !!this.config.movingGround;
     const abl = !!this.config.ablProfile;
     const turbIntensity = Math.max(0, Math.min(0.08, this.config.turbIntensity ?? 0));
-    const w3Cumulant = Math.max(1.0, Math.min(1.65, this.config.w3Cumulant ?? 1.35));
+    const w3Cumulant = Math.max(0.85, Math.min(1.0, this.config.w3Cumulant ?? 1.0));
     const nu0 = this.scaling.nuLattice;
     const gVx = movingGround ? uVec[0] * ramp : 0;
     const gVz = movingGround ? uVec[2] * ramp : 0;
@@ -520,56 +520,75 @@ export class CPULBMSolverV3 {
           const bLinkMask = bIdx >= 0 ? bnData.solidLinkMask[bIdx] : 0;
           const bQOffset = bIdx >= 0 ? bnData.qOffset[bIdx] : 0;
 
-          // Pull streaming with pre-collision 2nd-order Bouzidi curved-wall bounce-back
-          let rho = 0, jx = 0, jy = 0, jz = 0;
+          // Pull streaming with exact mass-conserving Bouzidi IBB and tangential-advecting specular walls
+          let wallMassErr = 0, wallWeightSum = 0, wallMaskLocal = 0;
           for (let q = 0; q < Q27; q++) {
             const cx = CX[q], cy = CY[q], cz = CZ[q];
             const sx = x - cx, syi = y - cy, szi = z - cz;
+            const outX = sx < 0 || sx >= nx;
+            const outY = syi < 0 || syi >= ny;
+            const outZ = szi < 0 || szi >= nz;
             let val;
-            if (sx >= 0 && sx < nx && syi >= 0 && syi < ny && szi >= 0 && szi < nz) {
+            if (!outX && !outY && !outZ) {
               const srcIdx = sx + syi * sy + szi * sz;
               if (mask[srcIdx] > 0) {
                 const opp = OPP27[q];
                 const fOppSelf = fIn[opp * N + idx];
-                if (bIdx >= 0 && (bLinkMask & (1 << opp)) !== 0) {
+                const fx = x + cx, fy = y + cy, fz = z + cz;
+                const fwdFluid = (fx >= 0 && fx < nx && fy >= 0 && fy < ny && fz >= 0 && fz < nz) && (mask[fx + fy * sy + fz * sz] === 0);
+                if (bIdx >= 0 && fwdFluid && (bLinkMask & (1 << opp)) !== 0) {
                   const qIdx = bQOffset + popcnt32(bLinkMask & ((1 << opp) - 1));
-                  const qFrac = Math.max(0.12, Math.min(0.98, bnData.qValues[qIdx]));
+                  const qFrac = Math.max(0.15, Math.min(0.96, bnData.qValues[qIdx]));
                   if (qFrac < 0.5) {
-                    const fx = x + cx, fy = y + cy, fz = z + cz;
-                    if (fx >= 0 && fx < nx && fy >= 0 && fy < ny && fz >= 0 && fz < nz) {
-                      const fwdIdx = fx + fy * sy + fz * sz;
-                      val = mask[fwdIdx] === 0
-                        ? (2.0 * qFrac * fOppSelf + (1.0 - 2.0 * qFrac) * fIn[opp * N + fwdIdx])
-                        : fOppSelf;
-                    } else {
-                      val = fOppSelf;
-                    }
+                    const fwdIdx = fx + fy * sy + fz * sz;
+                    val = 2.0 * qFrac * fOppSelf + (1.0 - 2.0 * qFrac) * fIn[opp * N + fwdIdx];
                   } else {
                     const inv2q = 1.0 / (2.0 * qFrac);
                     val = inv2q * fOppSelf + (1.0 - inv2q) * fIn[q * N + idx];
                   }
                   if (val < 0) val = 0;
+                  wallMassErr += (val - fOppSelf);
+                  wallWeightSum += W27[q];
+                  wallMaskLocal |= (1 << q);
                 } else {
                   val = fOppSelf;
                 }
               } else {
                 val = fIn[q * N + srcIdx];
               }
-            } else if (syi < 0 && movingGround) {
-              const cu = cx * gVx + cz * gVz;
-              val = fIn[OPP27[q] * N + idx] + 6.0 * W27[q] * cu;
+            } else if (syi < 0 && !outX && !outZ && movingGround) {
+              const inContactPinch = (y + 1 < ny) && (mask[idx + sy] > 0);
+              const cu = inContactPinch ? 0 : (cx * gVx + cz * gVz);
+              val = Math.max(0, fIn[OPP27[q] * N + idx] + 6.0 * W27[q] * cu);
             } else {
-              const rx = (sx < 0 || sx >= nx) ? -cx : cx;
-              const ry = (syi < 0 || syi >= ny) ? -cy : cy;
-              const rz = (szi < 0 || szi >= nz) ? -cz : cz;
+              const tx = outX ? x : sx;
+              const ty = outY ? y : syi;
+              const tz = outZ ? z : szi;
+              const rx = outX ? -cx : cx;
+              const ry = outY ? -cy : cy;
+              const rz = outZ ? -cz : cz;
               const refQ = (rx + 1) + 3 * (ry + 1) + 9 * (rz + 1);
-              val = fIn[refQ * N + idx];
+              const srcRef = tx + ty * sy + tz * sz;
+              val = mask[srcRef] > 0 ? fIn[OPP27[q] * N + idx] : fIn[refQ * N + srcRef];
             }
             fLoc[q] = val;
+          }
+          if (wallMaskLocal !== 0 && wallWeightSum > 1e-6) {
+            const corrPerW = wallMassErr / wallWeightSum;
+            for (let q = 0; q < Q27; q++) {
+              if ((wallMaskLocal & (1 << q)) !== 0) {
+                const v = fLoc[q] - W27[q] * corrPerW;
+                fLoc[q] = v > 0 ? v : 0;
+              }
+            }
+          }
+          let rho = 0, jx = 0, jy = 0, jz = 0;
+          for (let q = 0; q < Q27; q++) {
+            const val = fLoc[q];
             rho += val;
-            jx += cx * val;
-            jy += cy * val;
-            jz += cz * val;
+            jx += CX[q] * val;
+            jy += CY[q] * val;
+            jz += CZ[q] * val;
           }
 
           if (rho < 0.5) rho = 0.5;
@@ -685,6 +704,11 @@ export class CPULBMSolverV3 {
               const nuEffWall = (w.tauWall / Math.max(0.5, rho)) / Math.max(1e-5, uTanW / yDistW);
               nuEff += Math.max(0, Math.min(0.08, nuEffWall - nuBase));
             }
+          }
+          const uMagLoc = Math.hypot(ux, uy, uz);
+          if (uMagLoc > 0.14) {
+            const shockT = Math.min(1.0, (uMagLoc - 0.14) / 0.06);
+            nuEff += 0.28 * shockT * shockT;
           }
           const tauEff = Math.max(0.50003, Math.min(2.0, 3.0 * nuEff + 0.5));
           const w1 = 1.0 / tauEff;

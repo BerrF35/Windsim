@@ -845,7 +845,7 @@ class WindSimCFDV3 {
       inflowYawDeg: this.state.inflowYawDeg,
       inflowPitchDeg: this.state.inflowPitchDeg,
       turbIntensity: this.state.turbIntensityPct / 100,
-      w3Cumulant: 1.35,
+      w3Cumulant: 1.0,
       movingGround: this.state.movingGround,
       ablProfile: this.state.ablProfile,
       turbulenceModel: this.state.turbulenceModel,
