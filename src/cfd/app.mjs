@@ -20,6 +20,8 @@ import {
   buildParametricNacaWing,
   buildParametricAhmedBody,
   buildParametricDrivAer,
+  buildParametricFormulaCar,
+  buildParametricJetWing,
   buildParametricSphere,
   buildParametricCylinder,
   buildParametricCube
@@ -31,6 +33,7 @@ import { createSpecimenPBRMaterial, createSurfaceFieldMaterial } from './viz/mat
 import { SliceLICVisualizer } from './viz/slice-lic.mjs';
 import { VortexIsosurfaceVisualizer } from './viz/marching-cubes.mjs';
 import { StreamtubeVisualizer } from './viz/streamtubes.mjs';
+import { FlowStreakParticles } from './viz/flow-particles.mjs';
 import { CursorProbe3D } from './viz/probe-3d.mjs';
 import {
   CAETelemetryTracker,
@@ -55,24 +58,78 @@ import '../shared/utils.js';
 import '../shared/page-transition.js';
 
 const PRESET_CASES = {
+  drivaer_fastback: {
+    label: 'GT Aero Fastback (Automotive Wind Tunnel)',
+    desc: 'Sculpted GT fastback with front splitter, Venturi diffuser, and swan-neck rear wing on a rolling road at 42 m/s (Re ~ 1.0×10⁷).',
+    meshType: 'drivaer',
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [11.5, 4.4, 5.2],
+    uPhysical: 42,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: true,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 600,
+    materialPreset: 'clearcoat',
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+  },
+  f1_car: {
+    label: 'Formula Aero Race Car (F1 Wind Tunnel)',
+    desc: 'Open-wheel Formula racer with multi-element front/rear wings, undercut sidepods, and Venturi floor at 55 m/s.',
+    meshType: 'f1',
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [12.0, 4.4, 5.4],
+    uPhysical: 55,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: true,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 600,
+    materialPreset: 'crimson',
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+  },
+  jet_wing: {
+    label: 'Swept Jet Aircraft (Transonic Wing)',
+    desc: 'Lofted fuselage, 24° swept tapered NACA 2412 wings, blended winglets, and twin nacelles at 60 m/s (4° AoA).',
+    meshType: 'jet',
+    aoaDeg: 4,
+    yawDeg: 0,
+    domain: [11.5, 5.0, 6.2],
+    uPhysical: 60,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 600,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+  },
   naca_0012: {
     label: 'NACA 0012 Airfoil (8° AoA, NASA TMR)',
-    desc: 'Streamlined subsonic wing at 8° AoA, 25 m/s air (Re ~ 3.0×10⁶) with WALE+WMLES and surface Cp/Oil-Flow LIC.',
+    desc: 'Streamlined subsonic wing at 8° AoA, 25 m/s air (Re ~ 3.0×10⁶) with WALE+WMLES, surface Cp, and centerline LIC slice.',
     meshType: 'airfoil',
     nacaCode: '0012',
     aoaDeg: 8,
     yawDeg: 0,
-    domain: [9, 5, 4.5],
+    domain: [9.5, 5.0, 4.6],
     uPhysical: 25,
     fluid: 'air',
     inletDir: '+x',
     movingGround: false,
     groundMounted: false,
     turbulenceModel: 'cumulant_wale_wmles',
-    gridTier: 64,
+    gridTier: 96,
     targetIter: 600,
     materialPreset: 'aluminum',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: false, streamtubes: true }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   ahmed_25: {
     label: 'Ahmed Body 25° Slant (ERCOFTAC Rolling Road)',
@@ -81,17 +138,17 @@ const PRESET_CASES = {
     slantDeg: 25,
     aoaDeg: 0,
     yawDeg: 0,
-    domain: [10, 4.2, 4.2],
+    domain: [10, 4.0, 4.2],
     uPhysical: 40,
     fluid: 'air',
     inletDir: '+x',
     movingGround: true,
     groundMounted: true,
     turbulenceModel: 'cumulant_wale_wmles',
-    gridTier: 64,
-    targetIter: 700,
+    gridTier: 96,
+    targetIter: 640,
     materialPreset: 'clay',
-    defaultLayers: { surfaceField: true, oilFlow: true, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+    defaultLayers: { surfaceField: true, oilFlow: true, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
   },
   ahmed_35: {
     label: 'Ahmed Body 35° Slant (Separated Wake)',
@@ -100,35 +157,17 @@ const PRESET_CASES = {
     slantDeg: 35,
     aoaDeg: 0,
     yawDeg: 0,
-    domain: [10, 4.2, 4.2],
+    domain: [10, 4.0, 4.2],
     uPhysical: 40,
     fluid: 'air',
     inletDir: '+x',
     movingGround: true,
     groundMounted: true,
     turbulenceModel: 'cumulant_wale_wmles',
-    gridTier: 64,
-    targetIter: 700,
+    gridTier: 96,
+    targetIter: 640,
     materialPreset: 'clearcoat',
-    defaultLayers: { surfaceField: true, oilFlow: true, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
-  },
-  drivaer_fastback: {
-    label: 'DrivAer Fastback Car (TUM Benchmark)',
-    desc: 'Full passenger fastback car with smooth underbody and 4 wheels on a moving-belt rolling road at 38 m/s.',
-    meshType: 'drivaer',
-    aoaDeg: 0,
-    yawDeg: 0,
-    domain: [11, 4.4, 4.8],
-    uPhysical: 38,
-    fluid: 'air',
-    inletDir: '+x',
-    movingGround: true,
-    groundMounted: true,
-    turbulenceModel: 'cumulant_wale_wmles',
-    gridTier: 64,
-    targetIter: 750,
-    materialPreset: 'clearcoat',
-    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+    defaultLayers: { surfaceField: true, oilFlow: true, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
   },
   sphere_achenbach: {
     label: 'Smooth Sphere (Achenbach High-Re)',
@@ -136,17 +175,17 @@ const PRESET_CASES = {
     meshType: 'sphere',
     aoaDeg: 0,
     yawDeg: 0,
-    domain: [8, 4.8, 4.8],
+    domain: [8, 4.6, 4.6],
     uPhysical: 20,
     fluid: 'air',
     inletDir: '+x',
     movingGround: false,
     groundMounted: false,
     turbulenceModel: 'cumulant_wale_wmles',
-    gridTier: 64,
+    gridTier: 96,
     targetIter: 600,
     materialPreset: 'clay',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
   },
   cylinder_williamson: {
     label: 'Circular Cylinder (Williamson Kármán Wake)',
@@ -161,10 +200,10 @@ const PRESET_CASES = {
     movingGround: false,
     groundMounted: false,
     turbulenceModel: 'cumulant_wale',
-    gridTier: 64,
-    targetIter: 800,
+    gridTier: 96,
+    targetIter: 750,
     materialPreset: 'aluminum',
-    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
   },
   cube_bluff: {
     label: 'Sharp Bluff Cube (Architecture ABL)',
@@ -172,7 +211,7 @@ const PRESET_CASES = {
     meshType: 'cube',
     aoaDeg: 0,
     yawDeg: 15,
-    domain: [9, 4.8, 5.0],
+    domain: [9, 4.6, 4.8],
     uPhysical: 18,
     fluid: 'air',
     inletDir: '+x',
@@ -180,10 +219,10 @@ const PRESET_CASES = {
     groundMounted: true,
     ablProfile: true,
     turbulenceModel: 'cumulant_wale_wmles',
-    gridTier: 64,
+    gridTier: 96,
     targetIter: 650,
     materialPreset: 'clay',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
   }
 };
 
@@ -204,8 +243,8 @@ class WindSimCFDV3 {
     this.hardware = null;
 
     this.state = {
-      presetKey: 'ahmed_25',
-      meshType: 'ahmed',
+      presetKey: 'drivaer_fastback',
+      meshType: 'drivaer',
       customRawMesh: null,
       nacaCode: '0012',
       nacaChord: 1.8,
@@ -219,9 +258,9 @@ class WindSimCFDV3 {
       rideHeightM: 0.0,
       groundMounted: true,
 
-      domain: [10, 4.2, 4.2],
+      domain: [10.5, 3.8, 4.4],
       inletDir: '+x',
-      uPhysical: 40.0,
+      uPhysical: 42.0,
       inletSpeedLat: 0.08,
       inflowYawDeg: 0,
       inflowPitchDeg: 0,
@@ -232,38 +271,40 @@ class WindSimCFDV3 {
       gridTier: 64,
       turbulenceModel: 'cumulant_wale_wmles',
       amrEnabled: false,
+      continuousMode: true,
       stepsPerFrame: 8,
-      targetIter: 700,
-      renderQuality: 'high',
+      targetIter: 600,
+      renderQuality: 'ultra',
 
-      materialPreset: 'clay',
+      materialPreset: 'clearcoat',
       layers: {
         specimen: true,
-        surfaceField: true,
-        oilFlow: true,
+        surfaceField: false,
+        oilFlow: false,
         wireframe: false,
-        slice: true,
+        slice: false,
         sliceLIC: true,
         sliceIsolines: true,
         sliceVectors: false,
         vortexIso: true,
         streamtubes: true,
-        smokeAnimate: true,
+        flowParticles: true,
+        smokeAnimate: false,
         tunnelStage: true,
         gizmo: false,
         deltaCpMode: false
       },
       surfaceFieldMode: 0, // 0=Cp, 1=|u|/U, 2=|omega|, 3=tauW
-      surfaceColormap: 'vik',
+      surfaceColormap: 'ansys_rainbow',
       sliceFieldMode: 0,   // 0=|u|/U, 1=Cp, 2=|omega|, 3=Q, 4=Ux
-      sliceColormap: 'batlow',
+      sliceColormap: 'ansys_rainbow',
       sliceAxis: 'z',
       slicePosNorm: 0.0,
       sliceObliqueDeg: 0,
       vortexMode: 'q_criterion',
-      vortexThreshold: 0.14,
+      vortexThreshold: 0.18,
       streamRake: 'body_rake',
-      streamSeeds: 44,
+      streamSeeds: 96,
 
       activeChartTab: 'residuals',
       wakeStationXL: 0.75,
@@ -304,6 +345,7 @@ class WindSimCFDV3 {
     this.sliceViz = null;
     this.vortexViz = null;
     this.streamViz = null;
+    this.particleViz = null;
     this.probe3D = null;
     this.macroTex3D = null;
     this.derivedTex3D = null;
@@ -320,6 +362,8 @@ class WindSimCFDV3 {
     this._gizmoCtx = null;
     this._disposed = false;
     this._solverEpoch = 0;
+    this._lastMeshRebuildMs = 0;
+    this._pausedByVisibility = false;
   }
 
   log(msg, level = 'info') {
@@ -350,18 +394,18 @@ class WindSimCFDV3 {
       'ok'
     );
 
-    // Pick crisp responsive default grid tier based on hardware
-    this.state.gridTier = this.hardware.webgpuSupported ? 96 : 48;
-    this.state.stepsPerFrame = this.hardware.webgpuSupported ? 12 : 3;
+    // Pick high-res WebGPU tier vs snappy CPU Worker fallback
+    this.state.gridTier = this.hardware.webgpuSupported ? 128 : 48;
+    this.state.stepsPerFrame = this.hardware.webgpuSupported ? 16 : 3;
 
     this._initScene();
     this._bindUI();
     this._populateDynamicSelects();
     this._updateHardwareBadges();
-    await this.applyPreset('ahmed_25', false);
+    await this.applyPreset('drivaer_fastback', false);
     this._startRenderLoop();
 
-    // Auto-start a fast crisp initial simulation so the viewport immediately showcases live flow!
+    // Auto-start initial simulation so the viewport immediately showcases live 3D Ansys-grade flow!
     await this.prepareAndRun();
   }
 
@@ -371,11 +415,11 @@ class WindSimCFDV3 {
     const h = Math.max(240, container.clientHeight || 640);
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x13171e);
-    this.scene.fog = new THREE.Fog(0x13171e, 26, 72);
+    this.scene.background = new THREE.Color(0x0b0f16);
+    this.scene.fog = new THREE.Fog(0x0b0f16, 22, 62);
 
-    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.05, 160);
-    this.camera.position.set(-5.8, 3.6, 8.6);
+    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.05, 160);
+    this.camera.position.set(-4.6, 2.0, 5.2);
 
     try {
       this.renderer = new THREE.WebGLRenderer({
@@ -406,23 +450,23 @@ class WindSimCFDV3 {
     // HDR GTAO + Selective Bloom + AgX + SMAA RenderPipeline
     this.pipeline = createRenderPipeline(this.renderer, this.scene, this.camera, {
       quality: this.state.renderQuality,
-      gtaoRadius: 0.55,
-      gtaoIntensity: 0.72,
-      bloomStrength: 0.24,
-      bloomThreshold: 1.18
+      gtaoRadius: 0.48,
+      gtaoIntensity: 0.68,
+      bloomStrength: 0.28,
+      bloomThreshold: 1.06
     });
 
     // Camera Controls
     this.controls = new OrbitControls(this.camera, this.renderer.domElement);
     this.controls.enableDamping = true;
     this.controls.dampingFactor = 0.07;
-    this.controls.maxDistance = 48;
+    this.controls.maxDistance = 42;
     this.controls.minDistance = 0.8;
 
     // Interactive 3D Transform Gizmo (AoA / Yaw / Ride Height)
     this.transformControls = new TransformControls(this.camera, this.renderer.domElement);
     this.transformControls.setMode('rotate');
-    this.transformControls.setSize(0.75);
+    this.transformControls.setSize(0.55);
     this.transformControls.visible = false;
     this.transformControls.enabled = false;
     this.transformControls.addEventListener('dragging-changed', (e) => {
@@ -447,8 +491,10 @@ class WindSimCFDV3 {
     this.pbrMat = createSpecimenPBRMaterial(this.state.materialPreset);
     this.surfaceFieldMat = createSurfaceFieldMaterial(this.state.surfaceColormap);
     this.sliceViz = new SliceLICVisualizer(this.scene);
+    this.sliceViz.setColormap(this.state.sliceColormap);
     this.vortexViz = new VortexIsosurfaceVisualizer(this.scene);
     this.streamViz = new StreamtubeVisualizer(this.scene);
+    this.particleViz = new FlowStreakParticles(this.scene, 1800);
     this.probe3D = new CursorProbe3D(this.scene, this.camera, this.renderer.domElement);
 
     // 3D Axis Orientation Gizmo Canvas
@@ -472,6 +518,22 @@ class WindSimCFDV3 {
     const ro = new ResizeObserver(() => this._handleResize());
     ro.observe(container);
     window.addEventListener('resize', () => this._handleResize());
+
+    // Zero-waste power & thermal guard for Continuous Live Mode: suspend GPU stepping while tab is hidden
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) {
+        if (this.state.running) {
+          this.state.running = false;
+          this._pausedByVisibility = true;
+        }
+      } else if (this._pausedByVisibility) {
+        this._pausedByVisibility = false;
+        this.state.running = true;
+        this._lastFrameMs = performance.now();
+        this.setStatus(this.state.continuousMode ? 'Live Solving' : 'Solving', 'running');
+        this._syncPauseBtn();
+      }
+    });
   }
 
   _handleResize() {
@@ -527,7 +589,13 @@ class WindSimCFDV3 {
       return buildParametricAhmedBody({ slantDeg: this.state.ahmedSlantDeg, scale: 1.85 });
     }
     if (this.state.meshType === 'drivaer') {
-      return buildParametricDrivAer({ scale: 0.72 });
+      return buildParametricDrivAer({ scale: 0.78 });
+    }
+    if (this.state.meshType === 'f1') {
+      return buildParametricFormulaCar({ scale: 0.76 });
+    }
+    if (this.state.meshType === 'jet') {
+      return buildParametricJetWing({ scale: 1.0 });
     }
     if (this.state.meshType === 'cylinder') {
       return buildParametricCylinder({ radius: 0.45, height: 2.4, axis: 'z' });
@@ -721,6 +789,7 @@ class WindSimCFDV3 {
     this.telemetry.reset();
     this.state.iteration = 0;
     this.state.mlups = 0;
+    this._lastMeshRebuildMs = 0;
 
     // Bind domain metadata to all GPU visualizers
     const [nx, ny, nz] = this.voxelResult.res;
@@ -754,7 +823,8 @@ class WindSimCFDV3 {
       if (preEpoch !== this._solverEpoch) return;
       this.state.stepping = false;
       this.state.running = true;
-      this.setStatus('Solving', 'running');
+      this._pausedByVisibility = false;
+      this.setStatus(this.state.continuousMode ? 'Live Solving' : 'Solving', 'running');
       this._syncPauseBtn();
       this._syncLayerVisibility();
     } catch (err) {
@@ -828,19 +898,20 @@ class WindSimCFDV3 {
       this.surfaceFieldMat.uniforms.uRangeMin.value = -0.5;
       this.surfaceFieldMat.uniforms.uRangeMax.value = 0.5;
     } else if (this.state.surfaceFieldMode === 0) {
-      this.surfaceFieldMat.uniforms.uRangeMin.value = -1.4;
-      this.surfaceFieldMat.uniforms.uRangeMax.value = 1.0;
+      // Symmetric calibrated Cp: suction peaks glow electric blue-cyan, stagnation blazes red!
+      this.surfaceFieldMat.uniforms.uRangeMin.value = -0.85;
+      this.surfaceFieldMat.uniforms.uRangeMax.value = 0.85;
     } else if (this.state.surfaceFieldMode === 1) {
-      this.surfaceFieldMat.uniforms.uRangeMin.value = 0.0;
-      this.surfaceFieldMat.uniforms.uRangeMax.value = 1.5;
+      this.surfaceFieldMat.uniforms.uRangeMin.value = 0.05;
+      this.surfaceFieldMat.uniforms.uRangeMax.value = 1.70;
     } else {
       this.surfaceFieldMat.uniforms.uRangeMin.value = 0.0;
       this.surfaceFieldMat.uniforms.uRangeMax.value = 0.25;
     }
 
-    // Slice field auto ranges in clean physical/dimensionless units
-    let sMin = 0, sMax = 1.45;
-    if (this.state.sliceFieldMode === 1) { sMin = -1.2; sMax = 1.0; }
+    // Slice field auto ranges (cool-centered 0.05..1.70 so 1.0 U_inf reads crisp cyan-emerald, not yellow!)
+    let sMin = 0.05, sMax = 1.70;
+    if (this.state.sliceFieldMode === 1) { sMin = -0.90; sMax = 0.90; }
     else if (this.state.sliceFieldMode === 2) { sMin = 0.0; sMax = 0.12; }
     else if (this.state.sliceFieldMode === 3) { sMin = 0.0; sMax = 0.0025; }
     else if (this.state.sliceFieldMode === 4) { sMin = -0.04; sMax = 0.14; }
@@ -873,6 +944,13 @@ class WindSimCFDV3 {
       animateSmoke: L.smokeAnimate
     });
 
+    if (this.particleViz) {
+      this.particleViz.setConfig({
+        visible: L.flowParticles,
+        colormap: this.state.sliceColormap
+      });
+    }
+
     if (this.specimenMesh) {
       if (L.gizmo) {
         this.transformControls.attach(this.specimenMesh);
@@ -899,7 +977,7 @@ class WindSimCFDV3 {
   _updateLegend() {
     const leg = $('vp-legend');
     if (!leg) return;
-    const show = this.state.layers.slice || this.state.layers.surfaceField || this.state.layers.deltaCpMode;
+    const show = this.state.layers.slice || this.state.layers.surfaceField || this.state.layers.deltaCpMode || this.state.layers.streamtubes || this.state.layers.flowParticles;
     leg.style.display = show ? 'block' : 'none';
     if (!show) return;
 
@@ -907,26 +985,26 @@ class WindSimCFDV3 {
     const uPhys = sc ? sc.uPhysical : this.state.uPhysical;
     const cmap = this.state.layers.deltaCpMode
       ? 'vik'
-      : (this.state.layers.slice ? this.state.sliceColormap : this.state.surfaceColormap);
+      : ((this.state.layers.slice || this.state.layers.streamtubes || this.state.layers.flowParticles) ? this.state.sliceColormap : this.state.surfaceColormap);
 
-    let title = `Velocity |u| (0 – ${(uPhys * 1.45).toFixed(1)} m/s)`;
-    let lo = '0.0', mid = (uPhys * 0.72).toFixed(1), hi = (uPhys * 1.45).toFixed(1);
+    let title = `Velocity |u| (0 – ${(uPhys * 1.70).toFixed(1)} m/s)`;
+    let lo = '0.0', mid = (uPhys * 0.88).toFixed(1), hi = (uPhys * 1.70).toFixed(1);
 
     if (this.state.layers.deltaCpMode) {
       title = 'A/B Surface ΔCp (Run B − Run A)';
       lo = '-0.50'; mid = '0.00'; hi = '+0.50';
-    } else if (!this.state.layers.slice && this.state.layers.surfaceField) {
+    } else if (!this.state.layers.slice && !this.state.layers.streamtubes && this.state.layers.surfaceField) {
       title = this.state.surfaceFieldMode === 0 ? 'Surface Pressure Coeff Cp' : 'Surface Tangential Flow';
-      lo = this.state.surfaceFieldMode === 0 ? '-1.40' : '0.0';
-      mid = this.state.surfaceFieldMode === 0 ? '-0.20' : '0.75';
-      hi = this.state.surfaceFieldMode === 0 ? '+1.00' : '1.50';
-    } else if (this.state.sliceFieldMode === 1) {
+      lo = this.state.surfaceFieldMode === 0 ? '-0.85' : '0.0';
+      mid = this.state.surfaceFieldMode === 0 ? '0.00' : '0.85';
+      hi = this.state.surfaceFieldMode === 0 ? '+0.85' : '1.70';
+    } else if (this.state.layers.slice && this.state.sliceFieldMode === 1) {
       title = 'Pressure Coefficient Cp';
-      lo = '-1.20'; mid = '-0.10'; hi = '+1.00';
-    } else if (this.state.sliceFieldMode === 2) {
+      lo = '-0.90'; mid = '0.00'; hi = '+0.90';
+    } else if (this.state.layers.slice && this.state.sliceFieldMode === 2) {
       title = 'Vorticity Magnitude |ω|';
       lo = '0'; mid = 'Mid'; hi = 'Peak';
-    } else if (this.state.sliceFieldMode === 3) {
+    } else if (this.state.layers.slice && this.state.sliceFieldMode === 3) {
       title = 'Vortex Core Q-Criterion';
       lo = '0'; mid = 'Shear'; hi = 'Vortex';
     }
@@ -943,29 +1021,42 @@ class WindSimCFDV3 {
     }
   }
 
-  _refreshDerivedVisualizations() {
+  _refreshDerivedVisualizations(forceHeavyRebuild = true) {
     if (!this.lastSnapshot || !this.lastSnapshot.macro || !this.voxelResult || !this.solverInfo) return;
     const snap = this.lastSnapshot;
     const [nx, ny, nz] = this.voxelResult.res;
+    // Always upload 3D GPU field textures in-place (zero allocation, instant live Surface Cp + Slice LIC + Flow Streaks!)
     this._uploadFieldTextures3D(snap.macro, snap.derived, nx, ny, nz);
 
-    if (this.state.layers.slice && this.state.layers.sliceVectors) {
-      this.sliceViz.updateVectors(snap.macro, this.voxelResult.mask, this.voxelResult.res, this.solverInfo.scaling.uLattice);
-    }
-    if (this.state.layers.vortexIso) {
-      this.vortexViz.updateField(snap.macro, snap.derived, this.voxelResult.mask, this.voxelResult, this.state.inletDir);
-    }
-    if (this.state.layers.streamtubes) {
-      this.streamViz.updateField(snap.macro, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir);
+    if (this.particleViz) {
+      this.particleViz.updateField(snap.macro, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir);
     }
 
-    // Extract Cp(x/c) and Wake Rake profiles
-    this.cpProfile = extractSurfaceCpProfile(
-      snap.macro, snap.derived, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir
-    );
-    this.wakeProfile = extractWakeProfile(
-      snap.macro, snap.derived, this.voxelResult, this.solverInfo.scaling, this.state.wakeStationXL, this.state.inletDir
-    );
+    // Time-gate heavy CPU geometry rebuilds (RK4 Streamlines + Marching Tetrahedra Q-Vortex)
+    // in Continuous Live Mode so full visual quality stays crisp at locked 60–165 FPS with zero stutter!
+    const nowMs = performance.now();
+    const minCadenceMs = this.state.iteration < 400 ? 180 : 420;
+    const doHeavy = forceHeavyRebuild || (nowMs - this._lastMeshRebuildMs >= minCadenceMs);
+
+    if (doHeavy) {
+      this._lastMeshRebuildMs = nowMs;
+      if (this.state.layers.slice && this.state.layers.sliceVectors) {
+        this.sliceViz.updateVectors(snap.macro, this.voxelResult.mask, this.voxelResult.res, this.solverInfo.scaling.uLattice);
+      }
+      if (this.state.layers.vortexIso) {
+        this.vortexViz.updateField(snap.macro, snap.derived, this.voxelResult.mask, this.voxelResult, this.state.inletDir);
+      }
+      if (this.state.layers.streamtubes) {
+        this.streamViz.updateField(snap.macro, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir);
+      }
+      // Extract Cp(x/c) and Wake Rake profiles
+      this.cpProfile = extractSurfaceCpProfile(
+        snap.macro, snap.derived, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir
+      );
+      this.wakeProfile = extractWakeProfile(
+        snap.macro, snap.derived, this.voxelResult, this.solverInfo.scaling, this.state.wakeStationXL, this.state.inletDir
+      );
+    }
   }
 
   _updateTelemetryDOM(t) {
@@ -1007,14 +1098,22 @@ class WindSimCFDV3 {
       ? `Converged (${t.windowStats.cdMean.toFixed(3)} ± ${t.windowStats.cdStd.toFixed(3)})`
       : `Transient (σ=${t.windowStats.cdStd.toFixed(3)})`);
 
-    // Status bar & viewport progress
-    const pct = Math.min(100, (t.iteration / Math.max(1, this.state.targetIter)) * 100);
-    if ($('vp-progress-bar')) $('vp-progress-bar').style.width = `${pct.toFixed(1)}%`;
-    if ($('vp-progress-text')) $('vp-progress-text').textContent = `${t.iteration} / ${this.state.targetIter} iter (${t.mlups.toFixed(1)} MLUPS)`;
+    // Status bar & viewport progress (Live ∞ Continuous vs Fixed Target Iter)
+    if (this.state.continuousMode) {
+      const rampPct = Math.min(100, (t.iteration / 400) * 100);
+      if ($('vp-progress-bar')) $('vp-progress-bar').style.width = `${rampPct.toFixed(1)}%`;
+      if ($('vp-progress-text')) $('vp-progress-text').textContent = `LIVE ∞ · iter ${t.iteration.toLocaleString()} (${t.mlups.toFixed(1)} MLUPS)`;
+    } else {
+      const pct = Math.min(100, (t.iteration / Math.max(1, this.state.targetIter)) * 100);
+      if ($('vp-progress-bar')) $('vp-progress-bar').style.width = `${pct.toFixed(1)}%`;
+      if ($('vp-progress-text')) $('vp-progress-text').textContent = `${t.iteration} / ${this.state.targetIter} iter (${t.mlups.toFixed(1)} MLUPS)`;
+    }
     set('sb-iter', String(t.iteration));
     set('sb-mlups', `${t.mlups.toFixed(1)} MLUPS`);
     set('sb-re', sc.reActual.toExponential(2));
-    set('vp-workflow', this.state.running ? `Solving @ ${t.mlups.toFixed(0)} MLUPS` : 'Ready to inspect');
+    set('vp-workflow', this.state.running
+      ? (this.state.continuousMode ? `Live ∞ @ ${t.mlups.toFixed(0)} MLUPS` : `Solving @ ${t.mlups.toFixed(0)} MLUPS`)
+      : 'Paused — Ready to inspect');
 
     this._redrawActiveChart();
   }
@@ -1042,14 +1141,15 @@ class WindSimCFDV3 {
       this.state.mlups = res.mlups;
 
       const wantFullFields = (this.state.iteration % (this.state.stepsPerFrame * 2) === 0) ||
-        this.state.iteration >= this.state.targetIter ||
+        (!this.state.continuousMode && this.state.iteration >= this.state.targetIter) ||
         !this.lastSnapshot;
       const snap = await this.router.readSnapshot(wantFullFields);
       if (myEpoch !== this._solverEpoch) return;
       if (snap) {
         if (snap.macro) {
+          const isFirstSnap = !this.lastSnapshot;
           this.lastSnapshot = snap;
-          this._refreshDerivedVisualizations();
+          this._refreshDerivedVisualizations(isFirstSnap);
         }
         const telem = this.telemetry.ingest(snap, this.voxelResult, this.solverInfo.scaling, {
           inletDir: this.state.inletDir,
@@ -1058,7 +1158,7 @@ class WindSimCFDV3 {
         this._updateTelemetryDOM(telem);
       }
 
-      if (this.state.iteration >= this.state.targetIter) {
+      if (!this.state.continuousMode && this.state.iteration >= this.state.targetIter) {
         this.state.running = false;
         this.setStatus('Converged', 'ready');
         this._syncPauseBtn();
@@ -1161,12 +1261,31 @@ class WindSimCFDV3 {
 
   _frameCamera(view = 'iso') {
     const [Lx, Ly, Lz] = this.state.domain;
-    const radius = Math.hypot(Lx, Ly, Lz) * 0.52;
-    const target = new THREE.Vector3(0, this.state.groundMounted ? -Ly * 0.22 : 0, 0);
-    if (view === 'xy') this.camera.position.set(0, target.y, radius * 1.45);
-    else if (view === 'xz') this.camera.position.set(0, radius * 1.55, 0.01);
-    else if (view === 'yz') this.camera.position.set(-radius * 1.45, target.y + 0.5, 0);
-    else this.camera.position.set(-radius * 0.82, target.y + radius * 0.52, radius * 1.05);
+    const b = this.transformedMesh?.bounds;
+    const bc = b ? b.center : [0, this.state.groundMounted ? -Ly * 0.28 : 0, 0];
+    const bDims = b ? b.dims : [Lx * 0.35, Ly * 0.35, Lz * 0.35];
+    const bRad = Math.max(0.85, 0.5 * Math.hypot(bDims[0], bDims[1], bDims[2]));
+
+    // Aim slightly downstream of the specimen center so BOTH the sculpted model and its swirling 3D wake shine!
+    const flowSign = (this.state.inletDir === '-x' || this.state.inletDir === '-z') ? -1 : 1;
+    const flowZ = this.state.inletDir === '+z' || this.state.inletDir === '-z';
+    const target = new THREE.Vector3(
+      bc[0] + (flowZ ? 0 : flowSign * bRad * 0.28),
+      bc[1] + bDims[1] * 0.12,
+      bc[2] + (flowZ ? flowSign * bRad * 0.28 : 0)
+    );
+
+    if (view === 'xy') this.camera.position.set(target.x, target.y + bRad * 0.12, target.z + bRad * 2.85);
+    else if (view === 'xz') this.camera.position.set(target.x, target.y + bRad * 3.1, target.z + 0.01);
+    else if (view === 'yz') this.camera.position.set(target.x - flowSign * bRad * 2.8, target.y + bRad * 0.35, target.z);
+    else {
+      // Dramatic low 3/4 automotive/aerospace wind-tunnel showcase angle!
+      this.camera.position.set(
+        target.x - flowSign * bRad * 1.92,
+        target.y + bRad * 0.92,
+        target.z + bRad * 2.15
+      );
+    }
     this.controls.target.copy(target);
     this.controls.update();
   }
@@ -1189,6 +1308,7 @@ class WindSimCFDV3 {
       if (this.stage) this.stage.update(dt, this.state.uPhysical, this.state.running);
       if (this.sliceViz) this.sliceViz.tick(elapsed);
       if (this.streamViz) this.streamViz.tick(elapsed);
+      if (this.particleViz) this.particleViz.tick(dt);
       if (this.surfaceFieldMat) this.surfaceFieldMat.uniforms.uTime.value = elapsed;
 
       this.controls.update();
@@ -1382,6 +1502,8 @@ class WindSimCFDV3 {
     chk('c-moving-ground', this.state.movingGround);
     chk('c-abl-profile', this.state.ablProfile);
     chk('c-amr-enable', this.state.amrEnabled);
+    chk('c-continuous-mode', this.state.continuousMode);
+    if ($('s-target-iter')) $('s-target-iter').disabled = !!this.state.continuousMode;
 
     document.querySelectorAll('.cfd-mesh-item').forEach((b) => {
       const act = b.dataset.mesh === this.state.meshType;
@@ -1410,6 +1532,7 @@ class WindSimCFDV3 {
     if (this.specimenMesh) this.specimenMesh.material = this.pbrMat;
     if (this.vortexViz && this.vortexViz.mesh) this.vortexViz.mesh.visible = false;
     if (this.streamViz && this.streamViz.tubeMesh) this.streamViz.tubeMesh.visible = false;
+    if (this.particleViz) this.particleViz.clearField();
     this._updateLegend();
   }
 
@@ -1418,18 +1541,19 @@ class WindSimCFDV3 {
       this.prepareAndRun();
       return;
     }
+    this._pausedByVisibility = false;
     if (this.state.running) {
       this.state.running = false;
       this.setStatus('Paused', 'ready');
     } else {
-      // If solver already reached targetIter, extend by +500 so Resume continues seamlessly!
-      if (this.state.iteration >= this.state.targetIter) {
+      // In fixed-iteration mode, if solver already reached targetIter, extend by +500 so Resume continues seamlessly!
+      if (!this.state.continuousMode && this.state.iteration >= this.state.targetIter) {
         this.state.targetIter += 500;
         if ($('s-target-iter')) $('s-target-iter').value = String(this.state.targetIter);
         if ($('v-target-iter')) $('v-target-iter').textContent = String(this.state.targetIter);
       }
       this.state.running = true;
-      this.setStatus('Solving', 'running');
+      this.setStatus(this.state.continuousMode ? 'Live Solving' : 'Solving', 'running');
     }
     this._syncPauseBtn();
   }
@@ -1514,11 +1638,12 @@ class WindSimCFDV3 {
       btn.addEventListener('click', () => {
         this.state.running = false;
         this.state.meshType = btn.dataset.mesh;
-        this.state.groundMounted = this.state.meshType === 'ahmed' || this.state.meshType === 'drivaer';
+        this.state.groundMounted = this.state.meshType === 'ahmed' || this.state.meshType === 'drivaer' || this.state.meshType === 'f1';
         this.state.movingGround = this.state.groundMounted;
         this._clearStaleFlowViz();
         this._syncUIFromState();
         this._rebuildTransformedGeometry();
+        this._frameCamera('iso');
         this.setStatus('CAD Ready — Click Solve', 'ready');
         this._syncPauseBtn();
       });
@@ -1622,6 +1747,18 @@ class WindSimCFDV3 {
     $('s-grid')?.addEventListener('change', (e) => { this.state.gridTier = parseInt(e.target.value, 10); });
     $('s-solver-mode')?.addEventListener('change', (e) => { this.state.turbulenceModel = e.target.value; });
     $('c-amr-enable')?.addEventListener('change', (e) => { this.state.amrEnabled = e.target.checked; });
+    $('c-continuous-mode')?.addEventListener('change', (e) => {
+      this.state.continuousMode = e.target.checked;
+      if ($('s-target-iter')) $('s-target-iter').disabled = !!this.state.continuousMode;
+      if (this.state.continuousMode && this.solverInfo && !this.state.running && this.state.iteration >= this.state.targetIter) {
+        this.state.running = true;
+        this.setStatus('Live Solving', 'running');
+        this._syncPauseBtn();
+      } else if (this.state.running) {
+        this.setStatus(this.state.continuousMode ? 'Live Solving' : 'Solving', 'running');
+      }
+      if (this.telemetry.latest) this._updateTelemetryDOM(this.telemetry.latest);
+    });
     $('s-steps')?.addEventListener('input', (e) => {
       this.state.stepsPerFrame = parseInt(e.target.value, 10);
       if ($('v-steps')) $('v-steps').textContent = String(this.state.stepsPerFrame);
@@ -1648,7 +1785,7 @@ class WindSimCFDV3 {
         this.state.layers[k] = !this.state.layers[k];
         if (k === 'surfaceField' && this.state.layers.surfaceField) this.state.layers.deltaCpMode = false;
         this._syncLayerVisibility();
-        if (k === 'vortexIso' || k === 'streamtubes' || k === 'sliceVectors') {
+        if (k === 'vortexIso' || k === 'streamtubes' || k === 'sliceVectors' || k === 'flowParticles') {
           this._refreshDerivedVisualizations();
         }
       });

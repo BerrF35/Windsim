@@ -73,13 +73,24 @@ export function createSpecimenPBRMaterial(preset = 'clay') {
     });
   }
   if (preset === 'clearcoat') {
+    // Sleek dark obsidian-graphite metallic lacquer (streamlines & Cp highlights pop like Ansys / F1 showcases!)
     return new THREE.MeshPhysicalMaterial({
-      color: 0xb83d24,
-      metalness: 0.55,
-      roughness: 0.24,
+      color: 0x262d38,
+      metalness: 0.72,
+      roughness: 0.20,
+      clearcoat: 1.0,
+      clearcoatRoughness: 0.05,
+      envMapIntensity: 1.55
+    });
+  }
+  if (preset === 'crimson') {
+    return new THREE.MeshPhysicalMaterial({
+      color: 0xb83622,
+      metalness: 0.62,
+      roughness: 0.22,
       clearcoat: 1.0,
       clearcoatRoughness: 0.06,
-      envMapIntensity: 1.35
+      envMapIntensity: 1.45
     });
   }
   if (preset === 'carbon') {
@@ -196,15 +207,17 @@ export function createSurfaceFieldMaterial(colormapName = 'vik') {
         vec3 N = normalize(vWorldNormal);
         vec3 V = normalize(cameraPosition - vWorldPos);
 
-        // Soft automotive-studio 3-point diffuse + rim shading so 3D form reads clearly under scientific colormaps
-        vec3 keyDir = normalize(vec3(0.45, 0.82, 0.35));
-        vec3 fillDir = normalize(vec3(-0.6, 0.35, -0.5));
-        float diff = 0.42 + 0.52 * max(dot(N, keyDir), 0.0) + 0.18 * max(dot(N, fillDir), 0.0);
-        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.18;
+        // Crisp automotive-studio 3-point diffuse + clearcoat specular + Fresnel rim so 3D form reads sharply under scientific colormaps!
+        vec3 keyDir = normalize(vec3(0.45, 0.84, 0.36));
+        vec3 fillDir = normalize(vec3(-0.62, 0.38, -0.52));
+        vec3 H = normalize(keyDir + V);
+        float diff = 0.44 + 0.50 * max(dot(N, keyDir), 0.0) + 0.16 * max(dot(N, fillDir), 0.0);
+        float spec = pow(max(dot(N, H), 0.0), 36.0) * 0.28;
+        float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * 0.22;
 
         if (uHasField < 0.5) {
-          vec3 clay = vec3(0.36, 0.14, 0.09) * diff + vec3(fresnel);
-          fragColor = vec4(clay, 1.0);
+          vec3 studioBase = vec3(0.18, 0.21, 0.26) * diff + vec3(spec + fresnel * 0.8);
+          fragColor = vec4(studioBase, 1.0);
           return;
         }
 
@@ -243,7 +256,7 @@ export function createSurfaceFieldMaterial(colormapName = 'vik') {
             }
             lic = lic / max(wSum, 1e-4);
             float streak = smoothstep(0.32, 0.72, lic);
-            col = mix(col * 0.74, col * 1.18 + vec3(0.05), streak);
+            col = mix(col * 0.78, col * 1.16 + vec3(0.05), streak);
           }
         }
 
@@ -252,10 +265,10 @@ export function createSurfaceFieldMaterial(colormapName = 'vik') {
           float bands = t * 14.0;
           float fw = max(fwidth(bands), 1e-4);
           float line = 1.0 - smoothstep(0.0, fw * 1.35, abs(fract(bands - 0.5) - 0.5));
-          col = mix(col, vec3(0.04, 0.05, 0.07), line * 0.48);
+          col = mix(col, vec3(0.04, 0.05, 0.07), line * 0.40);
         }
 
-        vec3 lit = col * diff + vec3(fresnel * 0.75);
+        vec3 lit = col * diff + vec3(spec * 0.72 + fresnel * 0.70);
         fragColor = vec4(lit, 1.0);
       }
     `

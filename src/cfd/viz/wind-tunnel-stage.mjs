@@ -121,20 +121,20 @@ function makeRollingBeltTexture() {
   c.width = w;
   c.height = h;
   const ctx = c.getContext('2d');
-  ctx.fillStyle = '#1b2028';
+  ctx.fillStyle = '#0f131a';
   ctx.fillRect(0, 0, w, h);
 
-  // Subtle brushed steel belt streaks & transverse laser timing bars
-  for (let y = 0; y < h; y += 3) {
-    ctx.fillStyle = y % 6 === 0 ? 'rgba(255,255,255,0.03)' : 'rgba(0,0,0,0.06)';
+  // Subtle dark brushed carbon-slate road deck + calibrated metric speed ticks (zero loud red stripes!)
+  for (let y = 0; y < h; y += 4) {
+    ctx.fillStyle = y % 8 === 0 ? 'rgba(255,255,255,0.018)' : 'rgba(0,0,0,0.08)';
     ctx.fillRect(0, y, w, 1);
   }
-  ctx.fillStyle = 'rgba(196, 69, 43, 0.65)';
-  ctx.fillRect(0, 0, 8, h);
-  ctx.fillRect(w - 8, 0, 8, h);
+  ctx.fillStyle = 'rgba(148, 163, 184, 0.20)';
+  ctx.fillRect(0, 0, 3, h);
+  ctx.fillRect(w - 3, 0, 3, h);
 
-  ctx.strokeStyle = 'rgba(220, 230, 242, 0.22)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.13)';
+  ctx.lineWidth = 1.5;
   for (let x = 32; x < w; x += 64) {
     ctx.beginPath();
     ctx.moveTo(x, 0);
@@ -146,7 +146,34 @@ function makeRollingBeltTexture() {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(6, 1);
+  tex.repeat.set(8, 1);
+  tex.anisotropy = 8;
+  return tex;
+}
+
+function makeStudioFloorGridTexture() {
+  const sz = 256;
+  const c = document.createElement('canvas');
+  c.width = sz;
+  c.height = sz;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0d1117';
+  ctx.fillRect(0, 0, sz, sz);
+  // Subtle calibrated architectural studio floor grid (0.5 m minor, 1.0 m major)
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.065)';
+  ctx.lineWidth = 1;
+  for (let i = 0; i <= sz; i += 64) {
+    ctx.beginPath(); ctx.moveTo(i, 0); ctx.lineTo(i, sz); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, i); ctx.lineTo(sz, i); ctx.stroke();
+  }
+  ctx.strokeStyle = 'rgba(148, 163, 184, 0.14)';
+  ctx.lineWidth = 1.5;
+  ctx.strokeRect(0, 0, sz, sz);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(22, 22);
   tex.anisotropy = 8;
   return tex;
 }
@@ -209,6 +236,7 @@ export class WindTunnelStage {
     this.honeycombTex = makeHoneycombTexture();
     this.turntableTex = makeTurntableTexture();
     this.beltTex = makeRollingBeltTexture();
+    this.floorGridTex = makeStudioFloorGridTexture();
 
     this.domainSize = [8, 4, 4];
     this.inletDir = '+x';
@@ -301,25 +329,26 @@ export class WindTunnelStage {
       }
     });
 
-    // 1. Wide studio floor slab (seamless grounded architectural matte slate)
+    // 1. Sleek Ansys / SimScale satin obsidian reflective floor with calibrated metric studio grid
     const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x1f242c,
-      roughness: 0.72,
-      metalness: 0.12,
-      envMapIntensity: 0.75
+      map: this.floorGridTex,
+      color: 0xffffff,
+      roughness: 0.44,
+      metalness: 0.24,
+      envMapIntensity: 0.95
     });
-    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(Lx * 3.5, Lz * 3.5), floorMat);
+    const floorMesh = new THREE.Mesh(new THREE.PlaneGeometry(Lx * 4.5, Lz * 4.5), floorMat);
     floorMesh.rotation.x = -Math.PI * 0.5;
     floorMesh.position.y = floorY - 0.012;
     floorMesh.receiveShadow = true;
     this.root.add(floorMesh);
 
-    // 2. Test-section active floor plate (matte anodized deck inside domain bounds)
+    // 2. Test-section active floor plate (subtle reflective dark graphite deck inside domain bounds)
     const testDeckMat = new THREE.MeshStandardMaterial({
-      color: 0x252c35,
-      roughness: 0.58,
-      metalness: 0.22,
-      envMapIntensity: 0.9
+      color: 0x131820,
+      roughness: 0.38,
+      metalness: 0.30,
+      envMapIntensity: 1.05
     });
     const testDeck = new THREE.Mesh(new THREE.PlaneGeometry(Lx, Lz), testDeckMat);
     testDeck.rotation.x = -Math.PI * 0.5;
@@ -360,42 +389,26 @@ export class WindTunnelStage {
       this.root.add(this.turntableMesh);
     }
 
-    // 4. Subtle machined test-section structural frame + crisp corner stanchions (never occludes model)
-    const frameMat = new THREE.MeshStandardMaterial({
-      color: 0x3b4452,
-      roughness: 0.36,
-      metalness: 0.72
-    });
+    // 4. Minimalist test-section boundary hairline wireframe (clean CAE bounding reference without obstructing camera!)
     const edgeGeo = new THREE.EdgesGeometry(new THREE.BoxGeometry(Lx, Ly, Lz));
     const edgeLines = new THREE.LineSegments(
       edgeGeo,
-      new THREE.LineBasicMaterial({ color: 0x526074, transparent: true, opacity: 0.42 })
+      new THREE.LineBasicMaterial({ color: 0x64748b, transparent: true, opacity: 0.22 })
     );
     this.root.add(edgeLines);
 
-    // 4 vertical corner aluminum stanchions
-    const postR = Math.max(0.03, Math.min(Lx, Ly, Lz) * 0.012);
-    const postGeo = new THREE.CylinderGeometry(postR, postR, Ly, 10);
-    for (const sx of [-1, 1]) {
-      for (const sz of [-1, 1]) {
-        const post = new THREE.Mesh(postGeo, frameMat);
-        post.position.set(sx * Lx * 0.5, 0, sz * Lz * 0.5);
-        this.root.add(post);
-      }
-    }
-
-    // 5. Upstream Honeycomb Flow Straightener Screen + Terracotta Inlet Frame Accent
+    // 5. Subtle Upstream Honeycomb Intake Screen (low-opacity so flow streamlines dominate!)
     const screenW = flowZ ? Lx : Lz;
     const screenH = Ly;
     const honeycombMat = new THREE.MeshBasicMaterial({
       map: this.honeycombTex,
       transparent: true,
-      opacity: 0.34,
+      opacity: 0.14,
       side: THREE.DoubleSide,
       depthWrite: false
     });
     const inletMesh = new THREE.Mesh(new THREE.PlaneGeometry(screenW, screenH), honeycombMat);
-    const inletRimMat = new THREE.LineBasicMaterial({ color: 0xc4452b, transparent: true, opacity: 0.85 });
+    const inletRimMat = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.42 });
     const inletRim = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.PlaneGeometry(screenW, screenH)), inletRimMat);
 
     if (inletDir === '+x') {
@@ -413,10 +426,10 @@ export class WindTunnelStage {
     inletRim.rotation.copy(inletMesh.rotation);
     this.root.add(inletMesh, inletRim);
 
-    // 6. Overhead Glowing Studio Softbox Fixture Strips (purely visual ceiling emitters)
+    // 6. Overhead Glowing Studio Softbox Fixture Strips (placed above camera sightline for metallic car reflections)
     const stripGeo = new THREE.PlaneGeometry((flowZ ? Lz : Lx) * 0.72, Math.max(0.18, (flowZ ? Lx : Lz) * 0.065));
     const stripMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(1.45, 1.48, 1.55), // > 1.0 triggers crisp subtle selective HDR Bloom!
+      color: new THREE.Color(1.45, 1.48, 1.55),
       side: THREE.DoubleSide
     });
     for (const off of rlOffsets) {
@@ -431,47 +444,44 @@ export class WindTunnelStage {
       this.root.add(sMesh);
     }
 
-    // 7. Crisp Airflow Direction Chevrons at the Inlet
+    // 7. Subtle Floor-Edge Airflow Direction Chevrons (never floating in front of the model!)
     const arrowGroup = new THREE.Group();
-    const arrowMat = new THREE.MeshStandardMaterial({
-      color: 0xc4452b,
-      roughness: 0.4,
-      metalness: 0.2,
-      emissive: 0x3a1208
+    const arrowMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.68
     });
-    const coneLen = Math.min(Lx, Ly, Lz) * 0.075;
-    const shaftLen = coneLen * 2.0;
+    const coneLen = Math.min(Lx, Ly, Lz) * 0.055;
+    const shaftLen = coneLen * 1.8;
     const dirVec = inletDir === '-x' ? new THREE.Vector3(-1, 0, 0)
       : (inletDir === '+z' ? new THREE.Vector3(0, 0, 1)
         : (inletDir === '-z' ? new THREE.Vector3(0, 0, -1) : new THREE.Vector3(1, 0, 0)));
     const qRot = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), dirVec);
 
-    for (const u of [-0.28, 0, 0.28]) {
-      for (const v of [-0.25, 0.25]) {
-        const g = new THREE.Group();
-        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(coneLen * 0.14, coneLen * 0.14, shaftLen, 8), arrowMat);
-        const cone = new THREE.Mesh(new THREE.ConeGeometry(coneLen * 0.36, coneLen, 10), arrowMat);
-        cone.position.y = shaftLen * 0.5 + coneLen * 0.5;
-        g.add(shaft, cone);
-        g.quaternion.copy(qRot);
-        if (!flowZ) {
-          g.position.set((inletDir === '+x' ? -Lx * 0.5 - shaftLen : Lx * 0.5 + shaftLen), v * Ly, u * Lz);
-        } else {
-          g.position.set(u * Lx, v * Ly, (inletDir === '+z' ? -Lz * 0.5 - shaftLen : Lz * 0.5 + shaftLen));
-        }
-        arrowGroup.add(g);
+    for (const u of [-0.26, 0, 0.26]) {
+      const g = new THREE.Group();
+      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(coneLen * 0.12, coneLen * 0.12, shaftLen, 8), arrowMat);
+      const cone = new THREE.Mesh(new THREE.ConeGeometry(coneLen * 0.34, coneLen, 10), arrowMat);
+      cone.position.y = shaftLen * 0.5 + coneLen * 0.5;
+      g.add(shaft, cone);
+      g.quaternion.copy(qRot);
+      if (!flowZ) {
+        g.position.set((inletDir === '+x' ? -Lx * 0.5 - shaftLen : Lx * 0.5 + shaftLen), floorY + 0.08, u * Lz);
+      } else {
+        g.position.set(u * Lx, floorY + 0.08, (inletDir === '+z' ? -Lz * 0.5 - shaftLen : Lz * 0.5 + shaftLen));
       }
+      arrowGroup.add(g);
     }
     this.root.add(arrowGroup);
 
-    // 8. Optional Sleek Aerodynamic Floor Pylon Mount (when specimen is suspended mid-tunnel)
+    // 8. Optional Sleek Aerodynamic Floor Pylon Mount (offset slightly off z=0 so centerline slice never Z-fights!)
     this.stingGroup = new THREE.Group();
     if (this.showSting && !this.movingGround) {
-      const pylonMat = new THREE.MeshStandardMaterial({ color: 0x2f3640, roughness: 0.32, metalness: 0.78 });
+      const pylonMat = new THREE.MeshStandardMaterial({ color: 0x2a313c, roughness: 0.34, metalness: 0.78 });
       const pylonH = Math.max(0.2, Ly * 0.42);
-      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.045, pylonH, 12), pylonMat);
-      pylon.scale.set(2.2, 1.0, 0.65); // streamlined airfoil strut section
-      pylon.position.set(0, floorY + pylonH * 0.5, 0);
+      const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.042, pylonH, 12), pylonMat);
+      pylon.scale.set(2.2, 1.0, 0.55); // streamlined airfoil strut section
+      pylon.position.set(0, floorY + pylonH * 0.5, -0.08);
       pylon.castShadow = true;
       this.stingGroup.add(pylon);
     }
@@ -501,5 +511,6 @@ export class WindTunnelStage {
     this.honeycombTex.dispose();
     this.turntableTex.dispose();
     this.beltTex.dispose();
+    if (this.floorGridTex) this.floorGridTex.dispose();
   }
 }

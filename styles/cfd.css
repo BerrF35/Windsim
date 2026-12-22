@@ -1442,11 +1442,34 @@ dialog.cfd-modal::backdrop {
 .cfd-log-ok { color: var(--ws-ok); }
 .cfd-log-err { color: var(--ws-err); }
 
-/* Keep composable layer toolbar neat across tablet/mobile */
+/* Sleek single-row dark glass layer toolbar so the 3D showcase stays uncluttered */
 .cfd-viz-bar {
-  flex-wrap: wrap;
-  max-width: calc(100% - 260px);
-  justify-content: center;
+  left: calc(50% - 34px);
+  flex-wrap: nowrap;
+  max-width: calc(100% - 108px);
+  justify-content: flex-start;
+  gap: 3px;
+  padding: 3px 5px;
+  background: rgba(13, 18, 25, 0.88);
+  border-color: rgba(255, 255, 255, 0.14);
+  backdrop-filter: blur(8px);
+}
+
+.cfd-viz-bar .cfd-viz-btn {
+  height: 30px;
+  padding: 0 7px;
+  font-size: 11px;
+  color: rgba(226, 232, 240, 0.82);
+}
+
+.cfd-viz-bar .cfd-viz-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.10);
+  color: #FFFFFF;
+}
+
+.cfd-viz-bar .cfd-viz-btn.is-active {
+  background: var(--ws-accent);
+  color: #FFFFFF;
 }
 
 @media (max-width: 1080px) {

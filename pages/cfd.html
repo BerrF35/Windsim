@@ -64,15 +64,17 @@
           <h2 class="cfd-section-heading" id="quickstart-heading">Validation Benchmarks &amp; Presets</h2>
           <label class="sr-only" for="s-preset">Select aerodynamic benchmark case</label>
           <select class="cfd-select" id="s-preset">
-            <option value="ahmed_25" selected>Ahmed Body 25° (ERCOFTAC Rolling Road)</option>
+            <option value="drivaer_fastback" selected>GT Aero Fastback (Automotive Wind Tunnel)</option>
+            <option value="f1_car">Formula Aero Race Car (F1 Wind Tunnel)</option>
+            <option value="jet_wing">Swept Jet Aircraft (Transonic Wing)</option>
+            <option value="ahmed_25">Ahmed Body 25° (ERCOFTAC Rolling Road)</option>
             <option value="ahmed_35">Ahmed Body 35° (Separated Wake)</option>
             <option value="naca_0012">NACA 0012 Airfoil (8° AoA, NASA TMR)</option>
-            <option value="drivaer_fastback">DrivAer Fastback Car (TUM Benchmark)</option>
             <option value="sphere_achenbach">Smooth Sphere (Achenbach High-Re)</option>
             <option value="cylinder_williamson">Circular Cylinder (Williamson Wake)</option>
             <option value="cube_bluff">Sharp Bluff Cube (ABL Wind Shear)</option>
           </select>
-          <p class="cfd-preset-desc" id="preset-desc">Attached-slant automotive fastback benchmark on a moving-belt rolling road at 40 m/s.</p>
+          <p class="cfd-preset-desc" id="preset-desc">Sculpted GT fastback with front splitter, Venturi diffuser, and swan-neck rear wing on a rolling road at 42 m/s.</p>
           <button type="button" id="btn-setup-run" class="ws-btn ws-btn-primary cfd-quickrun-btn">Mesh &amp; Solve</button>
 
           <div class="cfd-tier-row" style="margin-top:10px;">
@@ -88,17 +90,25 @@
           </summary>
           <div class="cfd-accordion-body">
             <div class="cfd-mesh-grid" role="group" aria-label="Built-in parametric geometries">
-              <button type="button" class="cfd-mesh-item is-active" aria-pressed="true" data-mesh="ahmed">
+              <button type="button" class="cfd-mesh-item is-active" aria-pressed="true" data-mesh="drivaer">
+                <span class="cfd-mesh-name">GT Fastback</span>
+                <span class="cfd-mesh-meta">Wing + diffuser</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="f1">
+                <span class="cfd-mesh-name">Formula Car</span>
+                <span class="cfd-mesh-meta">F1 open-wheel</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="jet">
+                <span class="cfd-mesh-name">Swept Jet</span>
+                <span class="cfd-mesh-meta">24° swept wing</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="ahmed">
                 <span class="cfd-mesh-name">Ahmed Body</span>
                 <span class="cfd-mesh-meta">0°–45° slant</span>
               </button>
               <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="airfoil">
                 <span class="cfd-mesh-name">NACA Wing</span>
                 <span class="cfd-mesh-meta">4/5-digit CAD</span>
-              </button>
-              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="drivaer">
-                <span class="cfd-mesh-name">DrivAer Car</span>
-                <span class="cfd-mesh-meta">Fastback + wheels</span>
               </button>
               <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="sphere">
                 <span class="cfd-mesh-name">Sphere</span>
@@ -249,6 +259,12 @@
             </div>
 
             <div class="cfd-ctl">
+              <label class="cfd-checkbox-label">
+                <input type="checkbox" id="c-continuous-mode" checked /> Continuous Live Solve (∞, fixed-memory ring buffer)
+              </label>
+            </div>
+
+            <div class="cfd-ctl">
               <div class="cfd-ctl-row">
                 <label class="cfd-ctl-lbl" for="s-steps">Sub-Steps / Frame</label>
                 <span class="cfd-ctl-val tabular-nums" id="v-steps">8</span>
@@ -258,10 +274,10 @@
 
             <div class="cfd-ctl">
               <div class="cfd-ctl-row">
-                <label class="cfd-ctl-lbl" for="s-target-iter">Target Iterations</label>
-                <span class="cfd-ctl-val tabular-nums" id="v-target-iter">700</span>
+                <label class="cfd-ctl-lbl" for="s-target-iter">Target Iterations (Fixed Mode)</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-target-iter">600</span>
               </div>
-              <input type="range" class="cfd-range" id="s-target-iter" min="200" max="4000" step="100" value="700" />
+              <input type="range" class="cfd-range" id="s-target-iter" min="200" max="4000" step="100" value="600" disabled />
             </div>
           </div>
         </details>
@@ -345,18 +361,19 @@
             <div class="cfd-ctl">
               <label class="cfd-ctl-lbl" for="s-material">Studio Specimen Material</label>
               <select class="cfd-select" id="s-material">
-                <option value="clay" selected>Automotive Styling Clay</option>
-                <option value="aluminum">Satin CNC Aluminum</option>
-                <option value="clearcoat">Metallic Clearcoat</option>
+                <option value="clearcoat" selected>Obsidian Graphite Clearcoat</option>
+                <option value="crimson">Crimson Metallic Clearcoat</option>
                 <option value="carbon">Matte Woven Carbon</option>
+                <option value="aluminum">Satin CNC Aluminum</option>
+                <option value="clay">Automotive Styling Clay</option>
               </select>
             </div>
 
             <div class="cfd-ctl">
               <label class="cfd-ctl-lbl" for="s-quality">Viewport Render Quality</label>
               <select class="cfd-select" id="s-quality">
-                <option value="ultra">Ultra (GTAO + Bloom + AgX + SMAA)</option>
-                <option value="high" selected>High (GTAO + AgX + SMAA)</option>
+                <option value="ultra" selected>Ultra (GTAO + Bloom + AgX + SMAA)</option>
+                <option value="high">High (GTAO + AgX + SMAA)</option>
                 <option value="medium">Medium (AgX + SMAA)</option>
                 <option value="low">Low (Direct WebGL2)</option>
               </select>
@@ -413,17 +430,18 @@
           </div>
         </div>
 
-        <!-- Composable Multi-Layer Scene Toolbar (toggle any combination simultaneously!) -->
+        <!-- Composable Multi-Layer Scene Toolbar (clean single-row Ansys control dock) -->
         <div class="cfd-vp-overlay cfd-viz-bar" role="toolbar" aria-label="Composable flow visualization layers">
           <button type="button" class="cfd-viz-btn is-active" data-layer="surfaceField" aria-pressed="true">Surface Cp</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="oilFlow" aria-pressed="true">Oil-Flow LIC</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="slice" aria-pressed="true">Cut Slice</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="sliceLIC" aria-pressed="true">Slice LIC</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="vortexIso" aria-pressed="true">Q-Vortex 3D</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="streamtubes" aria-pressed="true">Streamtubes</button>
+          <button type="button" class="cfd-viz-btn is-active" data-layer="streamtubes" aria-pressed="true">Streamlines</button>
+          <button type="button" class="cfd-viz-btn is-active" data-layer="flowParticles" aria-pressed="true">Flow Streaks</button>
+          <button type="button" class="cfd-viz-btn is-active" data-layer="vortexIso" aria-pressed="true">Q-Vortex</button>
+          <button type="button" class="cfd-viz-btn" data-layer="slice" aria-pressed="false">Cut Slice</button>
+          <button type="button" class="cfd-viz-btn is-active" data-layer="sliceLIC" aria-pressed="true">LIC</button>
+          <button type="button" class="cfd-viz-btn" data-layer="oilFlow" aria-pressed="false">Oil-Flow</button>
           <button type="button" class="cfd-viz-btn" data-layer="sliceVectors" aria-pressed="false">Vectors</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="tunnelStage" aria-pressed="true">Tunnel</button>
-          <button type="button" class="cfd-viz-btn" data-layer="gizmo" aria-pressed="false">3D Gizmo</button>
+          <button type="button" class="cfd-viz-btn is-active" data-layer="tunnelStage" aria-pressed="true">Studio</button>
+          <button type="button" class="cfd-viz-btn" data-layer="gizmo" aria-pressed="false">Gizmo</button>
         </div>
 
         <div class="cfd-vp-overlay cfd-cam-bar" role="toolbar" aria-label="Camera presets">

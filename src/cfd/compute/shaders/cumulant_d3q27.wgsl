@@ -549,9 +549,9 @@ fn stepBouzidiWmles(@builtin(global_invocation_id) gid: vec3<u32>) {
 
   let normal = normalize(bn.normalAndDist.xyz + vec3<f32>(1e-9, 0.0, 0.0));
   let yDist = max(0.35, bn.normalAndDist.w);
-  let macro = macroOut[idx];
-  let u = macro.xyz;
-  let rho = macro.w;
+  let cellMacro = macroOut[idx];
+  let u = cellMacro.xyz;
+  let rho = cellMacro.w;
 
   // Tangential velocity along wall for Spalding WMLES
   let uNormal = dot(u, normal) * normal;

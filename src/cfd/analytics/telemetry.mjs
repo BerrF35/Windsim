@@ -360,6 +360,12 @@ export class CAETelemetryTracker {
       else ypBins[4]++;
     }
 
+    // Carry forward non-zero field residuals on telemetry-only sub-snapshots (zero sawtooth!)
+    const hasFieldResiduals = snapshot.macro !== null && snapshot.macro !== undefined;
+    const effectiveResiduals = hasFieldResiduals
+      ? snapshot.residuals
+      : (this.latest?.residuals || snapshot.residuals);
+
     const entry = {
       iteration: snapshot.iteration,
       mlups: snapshot.mlups,
@@ -371,7 +377,7 @@ export class CAETelemetryTracker {
       dragN, dragPressureN, dragViscousN, liftN, sideN,
       pitchNm, rollNm, yawNm,
       blockage,
-      residuals: snapshot.residuals,
+      residuals: effectiveResiduals,
       wallStats: {
         yPlusMean: snapshot.wallStats.yPlusMean,
         yPlusMax: snapshot.wallStats.yPlusMax,

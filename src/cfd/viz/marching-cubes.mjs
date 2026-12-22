@@ -62,12 +62,13 @@ export class VortexIsosurfaceVisualizer {
 
     this.material = new THREE.MeshPhysicalMaterial({
       vertexColors: true,
-      roughness: 0.28,
-      metalness: 0.12,
-      clearcoat: 0.45,
-      clearcoatRoughness: 0.22,
+      roughness: 0.22,
+      metalness: 0.14,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.18,
       transparent: true,
-      opacity: 0.84,
+      opacity: 0.58,
+      depthWrite: false,
       side: THREE.DoubleSide
     });
   }
@@ -251,10 +252,10 @@ export class VortexIsosurfaceVisualizer {
         colArr[i * 3 + 2] = weldedCol[i * 3 + 2] * inv;
       }
 
-      // 2 passes of lightweight vertex Laplacian smoothing
+      // 3 passes of lightweight vertex Laplacian smoothing for silky EnSight vortex tubes
       const acc = new Float32Array(nV * 3);
       const deg = new Uint16Array(nV);
-      for (let pass = 0; pass < 2; pass++) {
+      for (let pass = 0; pass < 3; pass++) {
         acc.fill(0);
         deg.fill(0);
         for (let t = 0; t < idxOut.length; t += 3) {

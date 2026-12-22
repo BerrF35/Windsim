@@ -10,6 +10,17 @@
 
 // Official high-precision anchor tables (normalized t in [0, 1], sRGB [0..255])
 const ANCHOR_TABLES = {
+  // Ansys Fluent / SimScale / COMSOL High-Contrast Rainbow Spectrum
+  // Calibrated so slow wakes glow deep cobalt, freestream reads crisp cyan-emerald, and high-speed crests blaze yellow-red!
+  ansys_rainbow: [
+    [0.000, 12, 34, 185],
+    [0.200, 0, 118, 255],
+    [0.420, 0, 212, 224],
+    [0.580, 18, 228, 122],
+    [0.740, 245, 224, 24],
+    [0.880, 255, 112, 14],
+    [1.000, 232, 20, 24]
+  ],
   // Crameri "Batlow" (perceptually uniform, print/colorblind safe, scientific gold standard)
   batlow: [
     [0.000, 1, 25, 89],
@@ -96,9 +107,10 @@ const ANCHOR_TABLES = {
 };
 
 export const COLORMAP_METADATA = {
+  ansys_rainbow: { label: 'Ansys Rainbow (Fluent / SimScale)', diverging: false },
+  turbo: { label: 'Turbo (High-Contrast Flow)', diverging: false },
   batlow: { label: 'Batlow (Crameri Sequential)', diverging: false },
   viridis: { label: 'Viridis (Perceptual)', diverging: false },
-  turbo: { label: 'Turbo (High-Contrast Flow)', diverging: false },
   inferno: { label: 'Inferno (Thermal Vorticity)', diverging: false },
   vik: { label: 'Vik (Crameri Diverging Cp)', diverging: true },
   roma: { label: 'Roma (Crameri Diverging)', diverging: true },

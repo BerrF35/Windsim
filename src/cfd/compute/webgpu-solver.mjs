@@ -77,7 +77,18 @@ export class WebGPULBMSolver {
     this.lastMlups = 0;
     this.boundaryCount = 0;
     this._readbackInFlight = false;
+    this._hostMacro = null;
+    this._hostDerived = null;
     this._prevMacroSnap = null;
+    this._hasPrevMacro = false;
+    this._hostTelem = null;
+    this._hostYPlus = null;
+    this._uniformBufScratch = new ArrayBuffer(80);
+    this._uniformU32 = new Uint32Array(this._uniformBufScratch);
+    this._uniformF32 = new Float32Array(this._uniformBufScratch);
+    this._derivedBufScratch = new ArrayBuffer(32);
+    this._derivedU32 = new Uint32Array(this._derivedBufScratch);
+    this._derivedF32 = new Float32Array(this._derivedBufScratch);
   }
 
   async initDevice() {
@@ -92,35 +103,57 @@ export class WebGPULBMSolver {
       maxBufferSize: Math.min(probe.maxBufferSize, 1536 * 1024 * 1024)
     };
     this.device = await probe.adapter.requestDevice({ requiredLimits: reqLimits });
+    this.device.addEventListener('uncapturederror', (ev) => {
+      console.error('[WindSim WebGPU Uncaptured Error]', ev.error?.message || ev.error);
+    });
     this.device.lost.then((info) => {
       console.warn('[WindSim WebGPU] Device lost:', info.message);
       this.isInitialized = false;
     });
 
-    const cumMod = this.device.createShaderModule({ code: cumulantWgsl, label: 'cumulant_d3q27' });
-    const derMod = this.device.createShaderModule({ code: derivedWgsl, label: 'derived_fields' });
-    const amrMod = this.device.createShaderModule({ code: amrWgsl, label: 'amr_coupling' });
+    const compileChecked = async (label, code) => {
+      const mod = this.device.createShaderModule({ code, label });
+      if (typeof mod.getCompilationInfo === 'function') {
+        const info = await mod.getCompilationInfo();
+        const errs = info.messages.filter((m) => m.type === 'error');
+        if (errs.length > 0) {
+          const detail = errs.map((e) => `${label}:${e.lineNum}:${e.linePos} ${e.message}`).join('; ');
+          throw new Error(`WGSL compilation failed: ${detail}`);
+        }
+      }
+      return mod;
+    };
 
-    this.pipelines.stepMain = this.device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: cumMod, entryPoint: 'stepMain' }
-    });
-    this.pipelines.stepBouzidi = this.device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: cumMod, entryPoint: 'stepBouzidiWmles' }
-    });
-    this.pipelines.derived = this.device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: derMod, entryPoint: 'computeDerived' }
-    });
-    this.pipelines.amrC2F = this.device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: amrMod, entryPoint: 'coarseToFineHalo' }
-    });
-    this.pipelines.amrF2C = this.device.createComputePipeline({
-      layout: 'auto',
-      compute: { module: amrMod, entryPoint: 'fineToCoarseRestrict' }
-    });
+    const [cumMod, derMod, amrMod] = await Promise.all([
+      compileChecked('cumulant_d3q27', cumulantWgsl),
+      compileChecked('derived_fields', derivedWgsl),
+      compileChecked('amr_coupling', amrWgsl)
+    ]);
+
+    const [stepMain, stepBouzidi, derived, amrC2F, amrF2C] = await Promise.all([
+      this.device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: cumMod, entryPoint: 'stepMain' }
+      }),
+      this.device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: cumMod, entryPoint: 'stepBouzidiWmles' }
+      }),
+      this.device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: derMod, entryPoint: 'computeDerived' }
+      }),
+      this.device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: amrMod, entryPoint: 'coarseToFineHalo' }
+      }),
+      this.device.createComputePipelineAsync({
+        layout: 'auto',
+        compute: { module: amrMod, entryPoint: 'fineToCoarseRestrict' }
+      })
+    ]);
+
+    this.pipelines = { stepMain, stepBouzidi, derived, amrC2F, amrF2C };
     return true;
   }
 
@@ -135,6 +168,12 @@ export class WebGPULBMSolver {
       });
       this.amr = null;
     }
+    this._hostMacro = null;
+    this._hostDerived = null;
+    this._prevMacroSnap = null;
+    this._hasPrevMacro = false;
+    this._hostTelem = null;
+    this._hostYPlus = null;
   }
 
   _buildInitialPopPacked(cellCount, ux, uy, uz) {
@@ -301,6 +340,7 @@ export class WebGPULBMSolver {
       res: [nx, ny, nz],
       cellCount,
       boundaryCount: bCount,
+      boundaryNormals: boundaryData?.normals ? new Float32Array(boundaryData.normals) : null,
       buffers: { popA, popB, maskBuf, macroA, macroB, derivedBuf, bNodesBuf, qBuf, bTelemBuf, uniformBuf, derivedUniformBuf },
       bg0: makeBindGroups(popA, popB, macroA, macroB),
       bg1: makeBindGroups(popB, popA, macroB, macroA)
@@ -316,7 +356,11 @@ export class WebGPULBMSolver {
     this.cellCount = this.res[0] * this.res[1] * this.res[2];
     this.stepCount = 0;
     this.ping = 0;
-    this._prevMacroSnap = null;
+    // Pre-allocate reusable host readback buffers ONCE per grid -> 0 B/step heap growth in Continuous Live Mode!
+    this._hostMacro = new Float32Array(this.cellCount * 4);
+    this._hostDerived = new Float32Array(this.cellCount * 4);
+    this._prevMacroSnap = new Float32Array(this.cellCount * 4);
+    this._hasPrevMacro = false;
 
     this.scaling = computePhysicalScaling({
       uPhysical: config.uPhysical,
@@ -340,6 +384,8 @@ export class WebGPULBMSolver {
     this.coarse = coarse;
     this.boundaryCount = coarse.boundaryCount;
     this.buffers = { ...coarse.buffers };
+    this._hostTelem = new Float32Array(Math.max(1, this.boundaryCount) * 16);
+    this._hostYPlus = new Float32Array(this.boundaryCount);
 
     // Staging buffers for async readback
     this.buffers.stageMacro = this.device.createBuffer({
@@ -389,6 +435,7 @@ export class WebGPULBMSolver {
         nuF: (tauF - 0.5) / 3.0,
         amrUniformBuf,
         ping: 0,
+        bindGroups: new Map(),
         buffers: { ...fine.buffers, amrUniformBuf }
       };
     }
@@ -442,9 +489,8 @@ export class WebGPULBMSolver {
     if (this.config.ablProfile) flags |= 8;
     if (model === 'rr_bgk_wale') flags |= 16;
 
-    const buf = new ArrayBuffer(80);
-    const u32 = new Uint32Array(buf);
-    const f32 = new Float32Array(buf);
+    const u32 = this._uniformU32;
+    const f32 = this._uniformF32;
 
     u32[0] = grid.res[0];
     u32[1] = grid.res[1];
@@ -471,22 +517,27 @@ export class WebGPULBMSolver {
     f32[18] = (this.config.refCenterLat && this.config.refCenterLat[2]) || grid.res[2] * 0.5;
     u32[19] = grid.boundaryCount;
 
-    this.device.queue.writeBuffer(grid.buffers.uniformBuf, 0, buf);
+    this.device.queue.writeBuffer(grid.buffers.uniformBuf, 0, this._uniformBufScratch);
   }
 
-  _encodeAmrPass(encoder, entry, coarsePopBuf, finePopBuf, coarseMacroBuf, fineMacroBuf) {
+  _encodeAmrPass(encoder, entry, cPingKey, fPingKey, coarsePopBuf, finePopBuf, coarseMacroBuf, fineMacroBuf) {
     const pipeline = entry === 'c2f' ? this.pipelines.amrC2F : this.pipelines.amrF2C;
-    const bg = this.device.createBindGroup({
-      layout: pipeline.getBindGroupLayout(0),
-      entries: [
-        { binding: 0, resource: { buffer: this.amr.amrUniformBuf } },
-        { binding: 1, resource: { buffer: coarsePopBuf } },
-        { binding: 2, resource: { buffer: finePopBuf } },
-        { binding: 3, resource: { buffer: coarseMacroBuf } },
-        { binding: 4, resource: { buffer: fineMacroBuf } },
-        { binding: 5, resource: { buffer: this.amr.fine.buffers.maskBuf } }
-      ]
-    });
+    const bgKey = `${entry}_${cPingKey}_${fPingKey}`;
+    let bg = this.amr.bindGroups.get(bgKey);
+    if (!bg) {
+      bg = this.device.createBindGroup({
+        layout: pipeline.getBindGroupLayout(0),
+        entries: [
+          { binding: 0, resource: { buffer: this.amr.amrUniformBuf } },
+          { binding: 1, resource: { buffer: coarsePopBuf } },
+          { binding: 2, resource: { buffer: finePopBuf } },
+          { binding: 3, resource: { buffer: coarseMacroBuf } },
+          { binding: 4, resource: { buffer: fineMacroBuf } },
+          { binding: 5, resource: { buffer: this.amr.fine.buffers.maskBuf } }
+        ]
+      });
+      this.amr.bindGroups.set(bgKey, bg);
+    }
     const pass = encoder.beginComputePass();
     pass.setPipeline(pipeline);
     pass.setBindGroup(0, bg);
@@ -542,7 +593,7 @@ export class WebGPULBMSolver {
         for (let fs = 0; fs < 2; fs++) {
           const fPopIn = this.amr.ping === 0 ? fine.buffers.popA : fine.buffers.popB;
           const fMacPrev = this.amr.ping === 0 ? fine.buffers.macroA : fine.buffers.macroB;
-          this._encodeAmrPass(encoder, 'c2f', cPopCurr, fPopIn, cMacCurr, fMacPrev);
+          this._encodeAmrPass(encoder, 'c2f', this.ping, this.amr.ping, cPopCurr, fPopIn, cMacCurr, fMacPrev);
           const fBg = this.amr.ping === 0 ? fine.bg0 : fine.bg1;
 
           const fp1 = encoder.beginComputePass();
@@ -562,7 +613,7 @@ export class WebGPULBMSolver {
         }
         const fPopCurr = this.amr.ping === 0 ? fine.buffers.popA : fine.buffers.popB;
         const fMacCurr = this.amr.ping === 0 ? fine.buffers.macroA : fine.buffers.macroB;
-        this._encodeAmrPass(encoder, 'f2c', cPopCurr, fPopCurr, cMacCurr, fMacCurr);
+        this._encodeAmrPass(encoder, 'f2c', this.ping, this.amr.ping, cPopCurr, fPopCurr, cMacCurr, fMacCurr);
       }
 
       this.ping ^= 1;
@@ -570,9 +621,8 @@ export class WebGPULBMSolver {
     }
 
     // Compute derived fields (Vorticity, Q-criterion, Cp, speed ratio) on GPU
-    const derU = new ArrayBuffer(32);
-    const dU32 = new Uint32Array(derU);
-    const dF32 = new Float32Array(derU);
+    const dU32 = this._derivedU32;
+    const dF32 = this._derivedF32;
     dU32[0] = this.res[0];
     dU32[1] = this.res[1];
     dU32[2] = this.res[2];
@@ -580,7 +630,7 @@ export class WebGPULBMSolver {
     dF32[4] = this.scaling.qLat;
     dF32[5] = 1.0;
     dF32[6] = this.scaling.uLattice;
-    this.device.queue.writeBuffer(this.coarse.buffers.derivedUniformBuf, 0, derU);
+    this.device.queue.writeBuffer(this.coarse.buffers.derivedUniformBuf, 0, this._derivedBufScratch);
 
     const lastBg = this.ping === 0 ? this.coarse.bg1 : this.coarse.bg0;
     const pDer = encoder.beginComputePass();
@@ -629,29 +679,52 @@ export class WebGPULBMSolver {
       }
       await Promise.all(mapPromises);
 
-      const telemRaw = new Float32Array(this.buffers.stageTelem.getMappedRange().slice(0));
+      // Copy straight into pre-allocated reusable host TypedArrays (0 bytes allocated per snapshot!)
+      const telemRaw = this._hostTelem;
+      telemRaw.set(new Float32Array(this.buffers.stageTelem.getMappedRange()));
       this.buffers.stageTelem.unmap();
 
       let macro = null;
       let derived = null;
       if (includeFullFields) {
-        macro = new Float32Array(this.buffers.stageMacro.getMappedRange().slice(0));
+        macro = this._hostMacro;
+        macro.set(new Float32Array(this.buffers.stageMacro.getMappedRange()));
         this.buffers.stageMacro.unmap();
-        derived = new Float32Array(this.buffers.stageDerived.getMappedRange().slice(0));
+        derived = this._hostDerived;
+        derived.set(new Float32Array(this.buffers.stageDerived.getMappedRange()));
         this.buffers.stageDerived.unmap();
       }
 
       // Reduce boundary telemetry (Pressure Force, Viscous Force, Moments, y+, tauW)
+      // Subtract mean surface gauge pressure pSurfMean for hydrostatic invariance on open/ground-mounted bodies
+      let pWeightedSum = 0, areaSum = 0;
+      for (let i = 0; i < this.boundaryCount; i++) {
+        const b = i * 16;
+        const aw = telemRaw[b + 15];
+        pWeightedSum += telemRaw[b + 14] * aw;
+        areaSum += aw;
+      }
+      const pSurfMean = areaSum > 1e-6 ? pWeightedSum / areaSum : 0;
+      const bNorms = this.coarse?.boundaryNormals;
+
       let fpx = 0, fpy = 0, fpz = 0;
       let fvx = 0, fvy = 0, fvz = 0;
       let mx = 0, my = 0, mz = 0;
       let memX = 0, memY = 0, memZ = 0;
       let yPlusSum = 0, yPlusMax = 0, tauWSum = 0;
-      const yPlusValues = new Float32Array(this.boundaryCount);
+      const yPlusValues = this._hostYPlus;
 
       for (let i = 0; i < this.boundaryCount; i++) {
         const b = i * 16;
-        fpx += telemRaw[b + 0]; fpy += telemRaw[b + 1]; fpz += telemRaw[b + 2];
+        const aw = telemRaw[b + 15];
+        if (bNorms) {
+          const dp = telemRaw[b + 14] - pSurfMean;
+          fpx += -dp * bNorms[i * 3 + 0] * aw;
+          fpy += -dp * bNorms[i * 3 + 1] * aw;
+          fpz += -dp * bNorms[i * 3 + 2] * aw;
+        } else {
+          fpx += telemRaw[b + 0]; fpy += telemRaw[b + 1]; fpz += telemRaw[b + 2];
+        }
         memX += telemRaw[b + 3];
         fvx += telemRaw[b + 4]; fvy += telemRaw[b + 5]; fvz += telemRaw[b + 6];
         memY += telemRaw[b + 7];
@@ -665,10 +738,10 @@ export class WebGPULBMSolver {
         yPlusValues[i] = yp;
       }
 
-      // Compute multi-equation residuals (continuity + ux/uy/uz) & mass drift
+      // Compute multi-equation residuals (continuity + ux/uy/uz) & mass drift in-place
       let resRho = 0, resUx = 0, resUy = 0, resUz = 0, maxVel = 0, totalMass = 0, fluidCells = 0;
       if (macro) {
-        const prev = this._prevMacroSnap;
+        const prev = this._hasPrevMacro ? this._prevMacroSnap : null;
         for (let i = 0; i < this.cellCount; i++) {
           const k = i * 4;
           const ux = macro[k], uy = macro[k + 1], uz = macro[k + 2], rho = macro[k + 3];
@@ -688,7 +761,8 @@ export class WebGPULBMSolver {
         resUx *= invN;
         resUy *= invN;
         resUz *= invN;
-        this._prevMacroSnap = macro.slice();
+        this._prevMacroSnap.set(macro);
+        this._hasPrevMacro = true;
       }
 
       return {
