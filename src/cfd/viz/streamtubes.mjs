@@ -41,11 +41,13 @@ export class StreamtubeVisualizer {
       side: THREE.DoubleSide,
       uniforms: {
         uTime: { value: 0 },
+        uPhaseShift: { value: 0 },
         uAnimate: { value: 1.0 },
         uStripMode: { value: 1.0 }
       },
       vertexShader: /* glsl */ `
         attribute float aArc;
+        attribute float aTravel;
         attribute float aSpeed;
         attribute float aPhase;
         attribute vec3 aColor;
@@ -53,6 +55,7 @@ export class StreamtubeVisualizer {
         varying vec3 vViewPos;
         varying vec3 vColor;
         varying float vArc;
+        varying float vTravel;
         varying float vSpeed;
         varying float vPhase;
         void main() {
@@ -61,6 +64,7 @@ export class StreamtubeVisualizer {
           vNormal = normalize(normalMatrix * normal);
           vColor = aColor;
           vArc = aArc;
+          vTravel = aTravel;
           vSpeed = aSpeed;
           vPhase = aPhase;
           gl_Position = projectionMatrix * mv;
@@ -69,12 +73,14 @@ export class StreamtubeVisualizer {
       fragmentShader: /* glsl */ `
         precision highp float;
         uniform float uTime;
+        uniform float uPhaseShift;
         uniform float uAnimate;
         uniform float uStripMode;
         varying vec3 vNormal;
         varying vec3 vViewPos;
         varying vec3 vColor;
         varying float vArc;
+        varying float vTravel;
         varying float vSpeed;
         varying float vPhase;
         void main() {
@@ -90,9 +96,10 @@ export class StreamtubeVisualizer {
           float alpha = 0.88;
 
           if (uStripMode > 0.5) {
-            // NASA / Ansys Segmented Aerodynamic Ribbon Strips: crisp staggered tapered segments!
-            float adv = uAnimate > 0.5 ? uTime * (0.62 + 0.28 * clamp(vSpeed, 0.2, 1.8)) : 0.0;
-            float seg = fract(vArc * 0.58 + vPhase - adv);
+            // Exact Lagrangian travel-time advection: tau(s) = integral(ds / v_local)
+            // Guarantees ds/dt = c * v_local > 0 strictly everywhere (zero phase-velocity reversal in drag gradients!)
+            float shift = uAnimate > 0.5 ? uPhaseShift : 0.0;
+            float seg = fract(vTravel * 0.52 + vPhase - shift);
             // Smooth bullet-head leading tip and crisp tapered tail, clean open gap between strips
             float mask = smoothstep(0.06, 0.24, seg) * (1.0 - smoothstep(0.64, 0.72, seg));
             if (mask < 0.04) discard;
@@ -443,6 +450,7 @@ export class StreamtubeVisualizer {
     const normals = [];
     const colors = [];
     const arcs = [];
+    const travels = [];
     const speeds = [];
     const phases = [];
     const indices = [];
@@ -475,6 +483,8 @@ export class StreamtubeVisualizer {
       const stepStride = nPts > 140 ? 2 : 1;
       const baseVertex = positions.length / 3;
       let arcLen = 0;
+      let travelTime = 0;
+      let prevSpdRatio = Math.max(0.28, Math.min(2.2, lineSpds[0] / uInf));
       let nx = 0, ny = 1, nz = 0;
       let prevTx = 1, prevTy = 0, prevTz = 0;
       let outCount = 0;
@@ -489,8 +499,14 @@ export class StreamtubeVisualizer {
         const tLen = Math.hypot(tx, ty, tz) || 1;
         tx /= tLen; ty /= tLen; tz /= tLen;
 
+        const spdRatio = lineSpds[i] / uInf;
+        const clampedSpd = Math.max(0.28, Math.min(2.2, spdRatio));
+
         if (outCount > 0) {
-          arcLen += Math.hypot(px - linePts[iPrev * 3], py - linePts[iPrev * 3 + 1], pz - linePts[iPrev * 3 + 2]);
+          const segDs = Math.hypot(px - linePts[iPrev * 3], py - linePts[iPrev * 3 + 1], pz - linePts[iPrev * 3 + 2]);
+          arcLen += segDs;
+          // Integrate monotonic Lagrangian time-of-flight tau = integral(ds / v_local) so d(tau)/ds > 0 everywhere!
+          travelTime += segDs / (0.5 * (prevSpdRatio + clampedSpd));
           // Blend gentle Frenet curvature twist into ribbon orientation so swirling vortex cores visibly twist ribbons!
           if (isRibbon) {
             const dtx = tx - prevTx, dty = ty - prevTy, dtz = tz - prevTz;
@@ -511,6 +527,7 @@ export class StreamtubeVisualizer {
           else { nx = 0; ny = 1; nz = 0; }
         }
         prevTx = tx; prevTy = ty; prevTz = tz;
+        prevSpdRatio = clampedSpd;
 
         const dotTN = tx * nx + ty * ny + tz * nz;
         nx -= dotTN * tx; ny -= dotTN * ty; nz -= dotTN * tz;
@@ -520,7 +537,6 @@ export class StreamtubeVisualizer {
         const by = tz * nx - tx * nz;
         const bz = tx * ny - ty * nx;
 
-        const spdRatio = lineSpds[i] / uInf;
         const tColor = Math.max(0, Math.min(1, (spdRatio - 0.05) / 1.65));
         sampleColormap(this.colormap, tColor, rgb, true);
 
@@ -534,6 +550,7 @@ export class StreamtubeVisualizer {
           normals.push(nx, ny, nz, nx, ny, nz);
           colors.push(rgb[0], rgb[1], rgb[2], rgb[0], rgb[1], rgb[2]);
           arcs.push(arcLen, arcLen);
+          travels.push(travelTime, travelTime);
           speeds.push(spdRatio, spdRatio);
           phases.push(strandPhase, strandPhase);
 
@@ -554,6 +571,7 @@ export class StreamtubeVisualizer {
             normals.push(vnx, vny, vnz);
             colors.push(rgb[0], rgb[1], rgb[2]);
             arcs.push(arcLen);
+            travels.push(travelTime);
             speeds.push(spdRatio);
             phases.push(strandPhase);
           }
@@ -578,6 +596,7 @@ export class StreamtubeVisualizer {
       geom.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
       geom.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
       geom.setAttribute('aArc', new THREE.Float32BufferAttribute(arcs, 1));
+      geom.setAttribute('aTravel', new THREE.Float32BufferAttribute(travels, 1));
       geom.setAttribute('aSpeed', new THREE.Float32BufferAttribute(speeds, 1));
       geom.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
       geom.setIndex(indices);
@@ -590,6 +609,9 @@ export class StreamtubeVisualizer {
 
   tick(elapsed) {
     this.smokeMat.uniforms.uTime.value = elapsed;
+    // Wrap phase shift in [0, 1) so float32 stays razor-sharp even across multi-day deep solves
+    const shift = (elapsed * 0.72) % 1.0;
+    this.smokeMat.uniforms.uPhaseShift.value = shift < 0 ? shift + 1.0 : shift;
   }
 
   dispose() {

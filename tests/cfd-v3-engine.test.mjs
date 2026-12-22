@@ -20,6 +20,8 @@ import { CAETelemetryTracker, computeStrouhalFFT, extractSurfaceCpProfile, extra
 import { buildVTKImageDataXML } from '../src/cfd/analytics/export-vtk.mjs';
 import { computeABDiff } from '../src/cfd/analytics/sweeps.mjs';
 import { getColormapLUT, sampleColormap, srgbChannelToLinear } from '../src/shared/colormaps.mjs';
+import { StreamtubeVisualizer } from '../src/cfd/viz/streamtubes.mjs';
+import { THREE } from '../src/render/three-bridge.mjs';
 
 test('D3Q27 Cumulant collision conserves mass and momentum exactly at ultra-low viscosity (tau=0.50015)', () => {
   const rho0 = 1.015;
@@ -206,4 +208,61 @@ test('Strouhal Radix-2 FFT recovers exact vortex shedding frequency & Crameri co
   assert.ok(srgbChannelToLinear(0.5) < 0.22 && srgbChannelToLinear(0.5) > 0.20);
   const midLin = sampleColormap('vik', 0.5, [0, 0, 0], true);
   assert.ok(midLin[0] > 0.7 && midLin[1] > 0.7 && midLin[2] > 0.7, 'Vik midpoint must be neutral crisp white');
+});
+
+test('StreamtubeVisualizer Lagrangian travel time aTravel is strictly monotonic across steep drag gradients', () => {
+  const scene = new THREE.Scene();
+  const viz = new StreamtubeVisualizer(scene);
+  viz.setConfig({ streamStyle: 'strips', seedCount: 32, rakeMode: 'centerline' });
+
+  // Steep accelerating/decelerating velocity gradient u_x(x) mimicking high-drag stagnation + recovery
+  const nx = 32, ny = 16, nz = 16;
+  const nCells = nx * ny * nz;
+  const macro = new Float32Array(nCells * 4);
+  const mask = new Uint8Array(nCells);
+  const uInf = 0.08;
+  for (let z = 0; z < nz; z++) {
+    for (let y = 0; y < ny; y++) {
+      for (let x = 0; x < nx; x++) {
+        const idx = x + y * nx + z * nx * ny;
+        const fx = x / (nx - 1);
+        // Drops to 0.25*uInf near center and accelerates steeply to 1.8*uInf downstream (dv/ds > +5/m!)
+        const spd = uInf * (0.25 + 1.55 * Math.pow(Math.abs(fx - 0.35) / 0.65, 0.7));
+        macro[idx * 4 + 0] = spd;
+        macro[idx * 4 + 1] = 0;
+        macro[idx * 4 + 2] = 0;
+        macro[idx * 4 + 3] = 1.0;
+      }
+    }
+  }
+  const voxel = {
+    res: [nx, ny, nz],
+    origin: [-2, -1, -1],
+    domainSize: [4, 2, 2],
+    dx: 4 / nx,
+    meshBounds: { min: [-0.4, -0.3, -0.3], max: [0.4, 0.3, 0.3] }
+  };
+
+  viz.updateField(macro, mask, voxel, { uLattice: uInf }, '+x');
+  assert.ok(viz.tubeMesh, 'Expected generated ribbon geometry');
+  const arcAttr = viz.tubeMesh.geometry.getAttribute('aArc');
+  const travelAttr = viz.tubeMesh.geometry.getAttribute('aTravel');
+  assert.ok(travelAttr && travelAttr.count === arcAttr.count, 'aTravel attribute must match vertex count');
+
+  let checkedSegs = 0;
+  for (let i = 2; i < arcAttr.count; i += 2) {
+    const ds = arcAttr.getX(i) - arcAttr.getX(i - 2);
+    if (ds <= 1e-5 || ds > 0.5) continue; // strand boundary
+    const dTau = travelAttr.getX(i) - travelAttr.getX(i - 2);
+    assert.ok(dTau > 0, `aTravel must increase strictly along +v, got dTau=${dTau}`);
+    checkedSegs++;
+  }
+  assert.ok(checkedSegs > 100, `Expected >100 checked streamline segments, got ${checkedSegs}`);
+
+  // Verify shader never multiplies uTime by vSpeed and wraps uPhaseShift cleanly over multi-day runs
+  assert.ok(!viz.smokeMat.fragmentShader.includes('uTime * ('), 'Shader must not multiply uTime by spatially-varying vSpeed');
+  viz.tick(172800.37); // 2 full days
+  const shift = viz.smokeMat.uniforms.uPhaseShift.value;
+  assert.ok(shift >= 0 && shift < 1.0, `uPhaseShift must stay wrapped in [0, 1), got ${shift}`);
+  viz.dispose();
 });
