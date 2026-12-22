@@ -311,7 +311,8 @@ class WindSimCFDV3 {
     this.deltaCpTex3D = null;
     this.amrBoxHelper = null;
 
-    this._clock = new THREE.Clock();
+    this._lastFrameMs = performance.now();
+    this._elapsedSec = 0;
     this._fpsFrames = 0;
     this._fpsAccum = 0;
     this._fpsLast = performance.now();
@@ -394,7 +395,7 @@ class WindSimCFDV3 {
     this.renderer.toneMapping = THREE.AgXToneMapping;
     this.renderer.toneMappingExposure = 1.04;
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
 
     container.insertBefore(this.renderer.domElement, container.firstChild);
 
@@ -572,7 +573,7 @@ class WindSimCFDV3 {
 
     this.specimenMesh = new THREE.Mesh(
       geom,
-      this.state.layers.surfaceField ? this.surfaceFieldMat : this.pbrMat
+      ((this.state.layers.surfaceField || this.state.layers.deltaCpMode) && this.lastSnapshot) ? this.surfaceFieldMat : this.pbrMat
     );
     this.specimenMesh.castShadow = true;
     this.specimenMesh.receiveShadow = true;
@@ -754,6 +755,7 @@ class WindSimCFDV3 {
       this.state.stepping = false;
       this.state.running = true;
       this.setStatus('Solving', 'running');
+      this._syncPauseBtn();
       this._syncLayerVisibility();
     } catch (err) {
       this.setStatus('Error', 'error');
@@ -803,13 +805,17 @@ class WindSimCFDV3 {
     this.surfaceFieldMat.uniforms.uMacroTex.value = this.macroTex3D;
     this.surfaceFieldMat.uniforms.uDerivedTex.value = this.derivedTex3D;
     this.surfaceFieldMat.uniforms.uHasField.value = 1.0;
+    if (this.specimenMesh && (this.state.layers.surfaceField || this.state.layers.deltaCpMode)) {
+      this.specimenMesh.material = this.surfaceFieldMat;
+    }
   }
 
   _syncLayerVisibility() {
     const L = this.state.layers;
     if (this.specimenMesh) {
       this.specimenMesh.visible = L.specimen;
-      this.specimenMesh.material = (L.surfaceField || L.deltaCpMode) ? this.surfaceFieldMat : this.pbrMat;
+      const showFieldOnSpecimen = (L.surfaceField || L.deltaCpMode) && !!this.lastSnapshot;
+      this.specimenMesh.material = showFieldOnSpecimen ? this.surfaceFieldMat : this.pbrMat;
     }
     if (this.specimenWire) this.specimenWire.visible = L.wireframe;
     if (this.stage) this.stage.root.visible = L.tunnelStage;
@@ -1055,6 +1061,7 @@ class WindSimCFDV3 {
       if (this.state.iteration >= this.state.targetIter) {
         this.state.running = false;
         this.setStatus('Converged', 'ready');
+        this._syncPauseBtn();
         this.log(`Reached target ${this.state.iteration} iterations (${this.state.mlups.toFixed(1)} MLUPS).`, 'ok');
       }
     } catch (err) {
@@ -1169,8 +1176,11 @@ class WindSimCFDV3 {
       if (this._disposed) return;
       requestAnimationFrame(loop);
 
-      const dt = Math.min(0.05, this._clock.getDelta());
-      const elapsed = this._clock.elapsedTime;
+      const nowMs = performance.now();
+      const dt = Math.min(0.05, Math.max(0.001, (nowMs - this._lastFrameMs) / 1000));
+      this._lastFrameMs = nowMs;
+      this._elapsedSec += dt;
+      const elapsed = this._elapsedSec;
 
       if (this.state.running && !this.state.stepping && !this.state.sweepActive) {
         this._stepLoopTick();
@@ -1387,42 +1397,103 @@ class WindSimCFDV3 {
     this._syncLayerVisibility();
   }
 
+  _syncPauseBtn() {
+    const btn = $('btn-pause');
+    if (!btn) return;
+    btn.textContent = this.state.running ? 'Pause' : 'Resume';
+  }
+
+  _clearStaleFlowViz() {
+    this.lastSnapshot = null;
+    if (this.sliceViz) this.sliceViz.setTextures(null, null, null);
+    if (this.surfaceFieldMat) this.surfaceFieldMat.uniforms.uHasField.value = 0.0;
+    if (this.specimenMesh) this.specimenMesh.material = this.pbrMat;
+    if (this.vortexViz && this.vortexViz.mesh) this.vortexViz.mesh.visible = false;
+    if (this.streamViz && this.streamViz.tubeMesh) this.streamViz.tubeMesh.visible = false;
+    this._updateLegend();
+  }
+
+  togglePause() {
+    if (!this.solverInfo) {
+      this.prepareAndRun();
+      return;
+    }
+    if (this.state.running) {
+      this.state.running = false;
+      this.setStatus('Paused', 'ready');
+    } else {
+      // If solver already reached targetIter, extend by +500 so Resume continues seamlessly!
+      if (this.state.iteration >= this.state.targetIter) {
+        this.state.targetIter += 500;
+        if ($('s-target-iter')) $('s-target-iter').value = String(this.state.targetIter);
+        if ($('v-target-iter')) $('v-target-iter').textContent = String(this.state.targetIter);
+      }
+      this.state.running = true;
+      this.setStatus('Solving', 'running');
+    }
+    this._syncPauseBtn();
+  }
+
   _bindUI() {
     // Responsive drawers
     const leftDrawer = $('cfd-sidebar');
     const rightDrawer = $('cfd-results');
     const scrim = $('ws-scrim');
+    const toggleControlsBtn = $('ws-toggle-controls');
+    const toggleResultsBtn = $('ws-toggle-results');
     const closeDrawers = () => {
       leftDrawer?.classList.remove('is-open');
       rightDrawer?.classList.remove('is-open');
-      scrim?.classList.remove('is-open');
+      scrim?.classList.remove('is-visible');
+      toggleControlsBtn?.setAttribute('aria-expanded', 'false');
+      toggleResultsBtn?.setAttribute('aria-expanded', 'false');
     };
-    $('ws-toggle-controls')?.addEventListener('click', () => {
+    toggleControlsBtn?.addEventListener('click', () => {
       const open = !leftDrawer.classList.contains('is-open');
       closeDrawers();
-      if (open) { leftDrawer.classList.add('is-open'); scrim?.classList.add('is-open'); }
+      if (open) {
+        leftDrawer.classList.add('is-open');
+        scrim?.classList.add('is-visible');
+        toggleControlsBtn.setAttribute('aria-expanded', 'true');
+      }
     });
-    $('ws-toggle-results')?.addEventListener('click', () => {
+    toggleResultsBtn?.addEventListener('click', () => {
       const open = !rightDrawer.classList.contains('is-open');
       closeDrawers();
-      if (open) { rightDrawer.classList.add('is-open'); scrim?.classList.add('is-open'); }
+      if (open) {
+        rightDrawer.classList.add('is-open');
+        scrim?.classList.add('is-visible');
+        toggleResultsBtn.setAttribute('aria-expanded', 'true');
+      }
     });
     $('ws-close-controls')?.addEventListener('click', closeDrawers);
     $('ws-close-results')?.addEventListener('click', closeDrawers);
     scrim?.addEventListener('click', closeDrawers);
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && (leftDrawer?.classList.contains('is-open') || rightDrawer?.classList.contains('is-open'))) {
+        closeDrawers();
+      }
+    });
 
     // Topbar actions
     $('btn-quick-run')?.addEventListener('click', () => this.prepareAndRun());
     $('btn-setup-run')?.addEventListener('click', () => this.prepareAndRun());
     $('btn-run')?.addEventListener('click', () => {
       if (!this.solverInfo) this.prepareAndRun();
-      else { this.state.running = true; this.setStatus('Solving', 'running'); }
+      else {
+        this.state.running = true;
+        this.setStatus('Solving', 'running');
+        this._syncPauseBtn();
+      }
     });
-    $('btn-pause')?.addEventListener('click', () => {
-      this.state.running = false;
-      this.setStatus('Paused', 'ready');
+    $('btn-pause')?.addEventListener('click', () => this.togglePause());
+    $('btn-reset')?.addEventListener('click', () => {
+      this._clearStaleFlowViz();
+      this.prepareSolverOnly().then(() => {
+        this.setStatus('Reset Ready', 'ready');
+        this._syncPauseBtn();
+      });
     });
-    $('btn-reset')?.addEventListener('click', () => this.prepareSolverOnly());
     $('btn-screenshot')?.addEventListener('click', () => {
       if (this.pipeline) this.pipeline.render();
       const url = this.renderer.domElement.toDataURL('image/png');
@@ -1433,14 +1504,23 @@ class WindSimCFDV3 {
     });
 
     // Presets & Built-in parametric geometry buttons
-    $('s-preset')?.addEventListener('change', (e) => this.applyPreset(e.target.value, false));
+    $('s-preset')?.addEventListener('change', (e) => {
+      this._clearStaleFlowViz();
+      this.applyPreset(e.target.value, false);
+      this.setStatus('Preset Ready', 'ready');
+      this._syncPauseBtn();
+    });
     document.querySelectorAll('.cfd-mesh-item').forEach((btn) => {
       btn.addEventListener('click', () => {
+        this.state.running = false;
         this.state.meshType = btn.dataset.mesh;
         this.state.groundMounted = this.state.meshType === 'ahmed' || this.state.meshType === 'drivaer';
         this.state.movingGround = this.state.groundMounted;
+        this._clearStaleFlowViz();
         this._syncUIFromState();
         this._rebuildTransformedGeometry();
+        this.setStatus('CAD Ready — Click Solve', 'ready');
+        this._syncPauseBtn();
       });
     });
 
@@ -1471,8 +1551,7 @@ class WindSimCFDV3 {
     });
 
     // CAD File Import (STEP / IGES / BREP / STL / GLB / OBJ / PLY)
-    $('file-upload')?.addEventListener('change', async (e) => {
-      const file = e.target.files?.[0];
+    const handleCadFile = async (file) => {
       if (!file) return;
       this.setStatus('Importing CAD', 'busy');
       try {
@@ -1482,6 +1561,7 @@ class WindSimCFDV3 {
         this.state.cadUnit = loaded.guessedUnit;
         this.state.fitToTunnel = true;
         if ($('s-cad-unit')) $('s-cad-unit').value = loaded.guessedUnit;
+        this._clearStaleFlowViz();
         this._syncUIFromState();
         this._rebuildTransformedGeometry();
         this.log(`Imported ${file.name} (${loaded.triangleCount.toLocaleString()} tris, auto unit: ${loaded.guessedUnit})`, 'ok');
@@ -1492,8 +1572,32 @@ class WindSimCFDV3 {
         this.log(`CAD import error: ${err.message || err}`, 'err');
         toast(err.message || 'CAD import failed', 'err');
       }
+    };
+    $('file-upload')?.addEventListener('change', async (e) => {
+      const file = e.target.files?.[0];
+      await handleCadFile(file);
       e.target.value = '';
     });
+    const uploadZone = $('upload-zone');
+    if (uploadZone) {
+      uploadZone.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter' || e.key === ' ') {
+          e.preventDefault();
+          $('file-upload')?.click();
+        }
+      });
+      uploadZone.addEventListener('dragover', (e) => {
+        e.preventDefault();
+        uploadZone.classList.add('is-dragover');
+      });
+      uploadZone.addEventListener('dragleave', () => uploadZone.classList.remove('is-dragover'));
+      uploadZone.addEventListener('drop', async (e) => {
+        e.preventDefault();
+        uploadZone.classList.remove('is-dragover');
+        const file = e.dataTransfer?.files?.[0];
+        await handleCadFile(file);
+      });
+    }
     $('s-cad-unit')?.addEventListener('change', (e) => {
       this.state.cadUnit = e.target.value;
       this.state.fitToTunnel = false;
@@ -1605,12 +1709,11 @@ class WindSimCFDV3 {
       btn.addEventListener('click', () => this._frameCamera(btn.dataset.cfdView));
     });
     window.addEventListener('keydown', (e) => {
-      if (e.target && ['INPUT', 'SELECT', 'TEXTAREA'].includes(e.target.tagName)) return;
+      if (e.target && ['INPUT', 'SELECT', 'TEXTAREA', 'BUTTON', 'A', 'SUMMARY'].includes(e.target.tagName)) return;
       if (e.key === 'f' || e.key === 'F') this._frameCamera('iso');
       else if (e.key === ' ') {
         e.preventDefault();
-        this.state.running = !this.state.running;
-        this.setStatus(this.state.running ? 'Solving' : 'Paused', this.state.running ? 'running' : 'ready');
+        this.togglePause();
       }
     });
 
@@ -1652,7 +1755,7 @@ class WindSimCFDV3 {
       if (this.pipeline) this.pipeline.render();
       const shot = this.renderer.domElement.toDataURL('image/png');
       const html = buildEngineeringReportHTML(
-        { label: this.transformedMesh?.meta?.label, backend: this.router.adapterName },
+        { label: this.transformedMesh?.meta?.label, backend: this.hardware?.adapterName || this.router.activeTier },
         this.telemetry.latest,
         this.solverInfo?.scaling,
         shot

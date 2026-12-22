@@ -29,6 +29,10 @@ function windsimStaticAssetsPlugin() {
 
   return {
     name: 'windsim-static-assets',
+    transformIndexHtml(html) {
+      // Strip the zero-build raw-server importmap during Vite dev/build so Vite resolves local node_modules offline
+      return html.replace(/<script\s+type="importmap"\s+data-windsim-raw-importmap>[\s\S]*?<\/script>\s*/gi, '');
+    },
     configureServer(server) {
       server.middlewares.use((req, res, next) => {
         const cleanUrl = (req.url || '').split('?')[0];

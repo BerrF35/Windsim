@@ -27,6 +27,8 @@ export class SliceLICVisualizer {
     this.domainSize = [8, 4, 4];
     this.origin = [-4, -2, -2];
     this.visible = true;
+    this.hasField = false;
+    this.group.visible = false;
 
     this.material = new THREE.ShaderMaterial({
       glslVersion: THREE.GLSL3,
@@ -201,10 +203,13 @@ export class SliceLICVisualizer {
   }
 
   setTextures(macroTex, derivedTex, maskTex) {
-    this.material.uniforms.uMacroTex.value = macroTex;
-    this.material.uniforms.uDerivedTex.value = derivedTex;
-    this.material.uniforms.uMaskTex.value = maskTex;
-    this.material.uniforms.uHasField.value = macroTex ? 1.0 : 0.0;
+    if (macroTex) this.material.uniforms.uMacroTex.value = macroTex;
+    if (derivedTex) this.material.uniforms.uDerivedTex.value = derivedTex;
+    if (maskTex) this.material.uniforms.uMaskTex.value = maskTex;
+    this.hasField = !!macroTex;
+    this.material.uniforms.uHasField.value = this.hasField ? 1.0 : 0.0;
+    this.group.visible = this.visible && this.hasField;
+    if (!this.hasField && this.glyphMesh) this.glyphMesh.visible = false;
   }
 
   setColormap(name) {
@@ -231,7 +236,10 @@ export class SliceLICVisualizer {
     }
     if (opts.visible !== undefined) {
       this.visible = !!opts.visible;
-      this.group.visible = this.visible;
+      this.group.visible = this.visible && this.hasField;
+    }
+    if (this.glyphMesh) {
+      this.glyphMesh.visible = this.visible && this.hasField && this.showVectors;
     }
     this._updateTransform();
   }

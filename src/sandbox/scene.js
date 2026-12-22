@@ -257,7 +257,7 @@
       render.renderer.toneMapping = THREE.AgXToneMapping;
       render.renderer.toneMappingExposure = 1.02;
       render.renderer.shadowMap.enabled = true;
-      render.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      render.renderer.shadowMap.type = THREE.PCFShadowMap;
       render.mainEl.insertBefore(render.renderer.domElement, render.mainEl.firstChild);
 
       T.init(render.renderer);

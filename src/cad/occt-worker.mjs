@@ -11,18 +11,23 @@ async function getOcct(baseUrl) {
   if (occtPromise) return occtPromise;
   occtPromise = (async () => {
     const cleanBase = String(baseUrl || '../assets/occt/').replace(/\/?$/, '/');
-    const jsUrl = cleanBase + 'occt-import-js.js';
-    const wasmUrl = cleanBase + 'occt-import-js.wasm';
+    const cdnBase = 'https://cdn.jsdelivr.net/npm/occt-import-js@0.0.23/dist/';
 
-    const resp = await fetch(jsUrl);
+    let activeBase = cleanBase;
+    let resp = await fetch(cleanBase + 'occt-import-js.js').catch(() => null);
+    if (!resp || !resp.ok) {
+      activeBase = cdnBase;
+      resp = await fetch(cdnBase + 'occt-import-js.js');
+    }
     if (!resp.ok) throw new Error(`Failed to fetch OCCT runtime (${resp.status})`);
     const code = await resp.text();
     const factory = new Function(`${code}\nreturn typeof occtimportjs !== 'undefined' ? occtimportjs : null;`)();
     if (typeof factory !== 'function') {
       throw new Error('occt-import-js factory not found');
     }
+    const wasmUrl = activeBase + 'occt-import-js.wasm';
     return factory({
-      locateFile: (file) => (file.endsWith('.wasm') ? wasmUrl : cleanBase + file)
+      locateFile: (file) => (file.endsWith('.wasm') ? wasmUrl : activeBase + file)
     });
   })();
   return occtPromise;

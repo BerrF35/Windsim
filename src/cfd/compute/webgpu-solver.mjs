@@ -9,9 +9,9 @@
  * - Supports optional 2:1 Nested Grid Refinement (Lagrava 2012) around the body + near-wake
  */
 
-import cumulantWgsl from './shaders/cumulant_d3q27.wgsl?raw';
-import derivedWgsl from './shaders/derived_fields.wgsl?raw';
-import amrWgsl from './shaders/amr_coupling.wgsl?raw';
+import cumulantWgsl from './shaders/cumulant_d3q27.wgsl.mjs';
+import derivedWgsl from './shaders/derived_fields.wgsl.mjs';
+import amrWgsl from './shaders/amr_coupling.wgsl.mjs';
 import { Q27, W27, CX, CY, CZ, computePhysicalScaling } from './constants.mjs';
 
 function floatToHalfBits(val) {

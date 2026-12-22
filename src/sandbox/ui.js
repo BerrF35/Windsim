@@ -1284,13 +1284,18 @@
     }
 
     // Playback
-    if ($('playbackScrub')) $('playbackScrub').addEventListener('input', function (ev) { app.scrubPlayback(parseInt(ev.target.value, 10) || 0); if (app.render) app.render.dirty = true; });
-    if ($('playbackEnterBtn')) $('playbackEnterBtn').addEventListener('click', function () { app.enterPlayback(); if (app.render) app.render.dirty = true; });
-    if ($('playbackExitBtn')) $('playbackExitBtn').addEventListener('click', function () { app.exitPlayback(); if (app.render) app.render.dirty = true; });
-    if ($('playbackPrevBtn')) $('playbackPrevBtn').addEventListener('click', function () { app.stepPlayback(-1); if (app.render) app.render.dirty = true; });
-    if ($('playbackPlayBtn')) $('playbackPlayBtn').addEventListener('click', function () { app.togglePlaybackRun(); if (app.render) app.render.dirty = true; });
-    if ($('playbackNextBtn')) $('playbackNextBtn').addEventListener('click', function () { app.stepPlayback(1); if (app.render) app.render.dirty = true; });
-    if ($('playbackLatestBtn')) $('playbackLatestBtn').addEventListener('click', function () { app.jumpPlaybackLatest(); if (app.render) app.render.dirty = true; });
+    function afterPlaybackAction() {
+      syncPlaybackControls(app);
+      syncStatus(app);
+      if (app.render) app.render.dirty = true;
+    }
+    if ($('playbackScrub')) $('playbackScrub').addEventListener('input', function (ev) { app.scrubPlayback(parseInt(ev.target.value, 10) || 0); afterPlaybackAction(); });
+    if ($('playbackEnterBtn')) $('playbackEnterBtn').addEventListener('click', function () { app.enterPlayback(); afterPlaybackAction(); });
+    if ($('playbackExitBtn')) $('playbackExitBtn').addEventListener('click', function () { app.exitPlayback(); afterPlaybackAction(); });
+    if ($('playbackPrevBtn')) $('playbackPrevBtn').addEventListener('click', function () { app.stepPlayback(-1); afterPlaybackAction(); });
+    if ($('playbackPlayBtn')) $('playbackPlayBtn').addEventListener('click', function () { app.togglePlaybackRun(); afterPlaybackAction(); });
+    if ($('playbackNextBtn')) $('playbackNextBtn').addEventListener('click', function () { app.stepPlayback(1); afterPlaybackAction(); });
+    if ($('playbackLatestBtn')) $('playbackLatestBtn').addEventListener('click', function () { app.jumpPlaybackLatest(); afterPlaybackAction(); });
 
     // Sweep Experiments
     if ($('sweepVarSelect')) {
