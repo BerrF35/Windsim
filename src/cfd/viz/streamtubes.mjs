@@ -19,14 +19,20 @@ export class StreamtubeVisualizer {
     this.scene.add(this.group);
 
     this.visible = true;
-    this.rakeMode = 'body_rake'; // 'body_rake' | 'centerline' | 'inlet_grid' | 'wake_ring'
+    this.rakeMode = 'body_rake'; // 'body_rake' | 'centerline' | 'inlet_grid' | 'wake_ring' | 'custom_point'
     this.seedCount = 96;
     this.tubeRadius = 0.0044;
     this.colormap = 'ansys_rainbow';
     this.animateSmoke = false; // Crisp solid Ansys/SimScale ribbons (zero blinking pulse clutter!)
-    this.rakeOffset = 0.0;
+    this.rakeX = 0.0;      // -0.85..+0.85 normalized streamwise/X offset
+    this.rakeY = 0.0;      // -0.85..+0.85 normalized vertical/Y offset
+    this.rakeZ = 0.0;      // -0.85..+0.85 normalized spanwise/Z offset
+    this.rakeSpread = 1.0; // 0.25..1.6 spread scale
+    this.showRakeMarker = false;
 
     this.tubeMesh = null;
+    this.rakeMarker = this._buildRakeMarker();
+    this.group.add(this.rakeMarker);
     this.smokeMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: true,
@@ -86,6 +92,20 @@ export class StreamtubeVisualizer {
     });
   }
 
+  _buildRakeMarker() {
+    const g = new THREE.Group();
+    const ringGeo = new THREE.TorusGeometry(0.16, 0.012, 10, 32);
+    const ringMat = new THREE.MeshBasicMaterial({ color: 0xe0533c, transparent: true, opacity: 0.9 });
+    const ring = new THREE.Mesh(ringGeo, ringMat);
+    const dotGeo = new THREE.SphereGeometry(0.045, 12, 10);
+    const dotMat = new THREE.MeshBasicMaterial({ color: 0xfef3c7 });
+    const dot = new THREE.Mesh(dotGeo, dotMat);
+    g.add(ring, dot);
+    g.visible = false;
+    g.renderOrder = 11;
+    return g;
+  }
+
   setConfig(opts = {}) {
     if (opts.visible !== undefined) {
       this.visible = !!opts.visible;
@@ -99,7 +119,14 @@ export class StreamtubeVisualizer {
       this.animateSmoke = !!opts.animateSmoke;
       this.smokeMat.uniforms.uAnimate.value = this.animateSmoke ? 1.0 : 0.0;
     }
-    if (opts.rakeOffset !== undefined) this.rakeOffset = opts.rakeOffset;
+    if (opts.rakeX !== undefined) this.rakeX = Math.max(-0.88, Math.min(0.88, opts.rakeX));
+    if (opts.rakeY !== undefined) this.rakeY = Math.max(-0.88, Math.min(0.88, opts.rakeY));
+    if (opts.rakeZ !== undefined) this.rakeZ = Math.max(-0.88, Math.min(0.88, opts.rakeZ));
+    if (opts.rakeSpread !== undefined) this.rakeSpread = Math.max(0.2, Math.min(1.8, opts.rakeSpread));
+    if (opts.showRakeMarker !== undefined) {
+      this.showRakeMarker = !!opts.showRakeMarker;
+      if (this.rakeMarker) this.rakeMarker.visible = this.visible && (this.showRakeMarker || this.rakeMode === 'custom_point');
+    }
   }
 
   _sampleVel(macro, mask, res, origin, dx, wx, wy, wz, out) {
@@ -143,6 +170,9 @@ export class StreamtubeVisualizer {
   _buildSeeds(voxel, inletDir) {
     const [Lx, Ly, Lz] = voxel.domainSize;
     const [ox, oy, oz] = voxel.origin;
+    const dcx = ox + Lx * 0.5;
+    const dcy = oy + Ly * 0.5;
+    const dcz = oz + Lz * 0.5;
     const bMin = voxel.meshBounds.min;
     const bMax = voxel.meshBounds.max;
     const bcx = 0.5 * (bMin[0] + bMax[0]);
@@ -153,6 +183,13 @@ export class StreamtubeVisualizer {
     const bL = Math.max(0.35, bMax[0] - bMin[0]);
     const flowZ = inletDir === '+z' || inletDir === '-z';
     const sign = (inletDir === '-x' || inletDir === '-z') ? -1 : 1;
+
+    // 3-axis interactive rake translation in world meters + spread multiplier
+    const shiftX = this.rakeX * (Lx * 0.45);
+    const shiftY = this.rakeY * (Ly * 0.45);
+    const shiftZ = this.rakeZ * (Lz * 0.45);
+    const spread = this.rakeSpread;
+
     const yLo = Math.max(oy + 0.07, bMin[1] + 0.04);
     const yHi = Math.min(oy + Ly - 0.14, bMax[1] + bH * 0.48);
 
@@ -160,114 +197,155 @@ export class StreamtubeVisualizer {
     const clampY = (y) => Math.max(oy + 0.06, Math.min(oy + Ly - 0.12, y));
     const clampZ = (z) => Math.max(oz + 0.18, Math.min(oz + Lz - 0.18, z));
 
+    // Anchor point for the visible 3D rake handle
+    let anchorX = clampX((!flowZ ? (bcx - sign * bL * 0.64) : bcx) + shiftX);
+    let anchorY = clampY(bcy + shiftY);
+    let anchorZ = clampZ((flowZ ? (bcz - sign * bW * 0.64) : bcz) + shiftZ);
+
     const seeds = [];
     const n = this.seedCount;
 
-    if (this.rakeMode === 'centerline') {
-      // Dense 64-ribbon vertical wind-tunnel smoke curtain right along symmetry plane
-      const cnt = Math.min(96, Math.max(36, Math.round(n * 0.5)));
-      for (let i = 0; i < cnt; i++) {
-        const f = i / Math.max(1, cnt - 1);
-        const y = clampY(yLo + f * (yHi - yLo) * 1.15);
-        if (!flowZ) {
-          const x = clampX(bcx - sign * (bL * 0.72 + this.rakeOffset * Lx * 0.25));
-          seeds.push([x, y, bcz]);
-        } else {
-          const z = clampZ(bcz - sign * (bW * 0.72 + this.rakeOffset * Lz * 0.25));
-          seeds.push([bcx, y, z]);
-        }
-      }
-    } else if (this.rakeMode === 'wake_ring') {
-      // 3 dense concentric vortex-capture rings right behind trailing edge / diffuser / rear wing!
-      const rings = 3;
-      const perRing = Math.max(18, Math.floor(n / rings));
-      for (let r = 0; r < rings; r++) {
-        const rx = (0.32 + r * 0.34) * (flowZ ? bL : bW) * 0.62;
-        const ry = (0.28 + r * 0.30) * bH * 0.68;
+    if (this.rakeMode === 'custom_point') {
+      // Focused 3D spherical/disk ribbon probe centered directly at user's (rakeX, rakeY, rakeZ) in domain!
+      anchorX = clampX(dcx + this.rakeX * (Lx * 0.46));
+      anchorY = clampY(dcy + this.rakeY * (Ly * 0.46));
+      anchorZ = clampZ(dcz + this.rakeZ * (Lz * 0.46));
+      const radMax = Math.min(Lx, Ly, Lz) * 0.16 * spread;
+      const rings = 4;
+      seeds.push([anchorX, anchorY, anchorZ]);
+      const perRing = Math.max(8, Math.floor((n - 1) / rings));
+      for (let r = 1; r <= rings; r++) {
+        const rad = (r / rings) * radMax;
         for (let i = 0; i < perRing; i++) {
-          const a = (i / perRing) * Math.PI * 2;
-          const y = clampY(bcy + Math.sin(a) * ry);
+          const a = (i / perRing) * Math.PI * 2 + r * 0.37;
+          const dy = Math.sin(a) * rad;
+          const dLat = Math.cos(a) * rad;
+          const dStream = ((i % 3) - 1) * rad * 0.18;
           if (!flowZ) {
-            const x = clampX(bcx + sign * (bL * 0.56 + this.rakeOffset * Lx * 0.2));
-            seeds.push([x, y, clampZ(bcz + Math.cos(a) * rx)]);
+            seeds.push([clampX(anchorX + dStream), clampY(anchorY + dy), clampZ(anchorZ + dLat)]);
           } else {
-            const z = clampZ(bcz + sign * (bW * 0.56 + this.rakeOffset * Lz * 0.2));
-            seeds.push([clampX(bcx + Math.cos(a) * rx), y, z]);
+            seeds.push([clampX(anchorX + dLat), clampY(anchorY + dy), clampZ(anchorZ + dStream)]);
           }
         }
       }
+    } else if (this.rakeMode === 'centerline') {
+      // Dense vertical wind-tunnel smoke curtain shifted freely by (rakeX, rakeY, rakeZ)
+      const cnt = Math.min(120, Math.max(36, Math.round(n * 0.72)));
+      const spanY = (yHi - yLo) * 1.15 * spread;
+      const baseY = bcy + shiftY;
+      for (let i = 0; i < cnt; i++) {
+        const f = i / Math.max(1, cnt - 1) - 0.5;
+        const y = clampY(baseY + f * spanY);
+        if (!flowZ) {
+          const x = clampX(bcx - sign * bL * 0.72 + shiftX);
+          seeds.push([x, y, clampZ(bcz + shiftZ)]);
+        } else {
+          const z = clampZ(bcz - sign * bW * 0.72 + shiftZ);
+          seeds.push([clampX(bcx + shiftX), y, z]);
+        }
+      }
+      anchorX = !flowZ ? clampX(bcx - sign * bL * 0.72 + shiftX) : clampX(bcx + shiftX);
+      anchorY = clampY(baseY);
+      anchorZ = flowZ ? clampZ(bcz - sign * bW * 0.72 + shiftZ) : clampZ(bcz + shiftZ);
+    } else if (this.rakeMode === 'wake_ring') {
+      // 3 dense concentric vortex-capture rings behind trailing edge / diffuser / rear wing, movable in 3D!
+      const rings = 3;
+      const perRing = Math.max(16, Math.floor(n / rings));
+      for (let r = 0; r < rings; r++) {
+        const rx = (0.32 + r * 0.34) * (flowZ ? bL : bW) * 0.62 * spread;
+        const ry = (0.28 + r * 0.30) * bH * 0.68 * spread;
+        for (let i = 0; i < perRing; i++) {
+          const a = (i / perRing) * Math.PI * 2;
+          const y = clampY(bcy + shiftY + Math.sin(a) * ry);
+          if (!flowZ) {
+            const x = clampX(bcx + sign * bL * 0.56 + shiftX);
+            seeds.push([x, y, clampZ(bcz + shiftZ + Math.cos(a) * rx)]);
+          } else {
+            const z = clampZ(bcz + sign * bW * 0.56 + shiftZ);
+            seeds.push([clampX(bcx + shiftX + Math.cos(a) * rx), y, z]);
+          }
+        }
+      }
+      anchorX = !flowZ ? clampX(bcx + sign * bL * 0.56 + shiftX) : clampX(bcx + shiftX);
+      anchorY = clampY(bcy + shiftY);
+      anchorZ = flowZ ? clampZ(bcz + sign * bW * 0.56 + shiftZ) : clampZ(bcz + shiftZ);
     } else if (this.rakeMode === 'inlet_grid') {
       const cols = Math.max(8, Math.round(Math.sqrt(n * 1.3)));
       const rows = Math.max(6, Math.ceil(n / cols));
       for (let r = 0; r < rows; r++) {
         for (let c = 0; c < cols; c++) {
-          const u = (c + 0.5) / cols - 0.5;
-          const v = (r + 0.5) / rows;
+          const u = ((c + 0.5) / cols - 0.5) * spread;
+          const v = ((r + 0.5) / rows - 0.5) * spread;
           if (!flowZ) {
-            const x = sign > 0 ? (ox + Lx * 0.08) : (ox + Lx * 0.92);
-            seeds.push([x, clampY(oy + 0.1 + v * (Ly * 0.76)), clampZ(oz + Lz * (0.5 + u * 0.78))]);
+            const x = clampX((sign > 0 ? (ox + Lx * 0.08) : (ox + Lx * 0.92)) + shiftX);
+            seeds.push([x, clampY(dcy + shiftY + v * Ly * 0.78), clampZ(dcz + shiftZ + u * Lz * 0.78)]);
           } else {
-            const z = sign > 0 ? (oz + Lz * 0.08) : (oz + Lz * 0.92);
-            seeds.push([clampX(ox + Lx * (0.5 + u * 0.78)), clampY(oy + 0.1 + v * (Ly * 0.76)), z]);
+            const z = clampZ((sign > 0 ? (oz + Lz * 0.08) : (oz + Lz * 0.92)) + shiftZ);
+            seeds.push([clampX(dcx + shiftX + u * Lx * 0.78), clampY(dcy + shiftY + v * Ly * 0.78), z]);
           }
         }
       }
+      anchorX = !flowZ ? clampX((sign > 0 ? (ox + Lx * 0.08) : (ox + Lx * 0.92)) + shiftX) : clampX(dcx + shiftX);
+      anchorY = clampY(dcy + shiftY);
+      anchorZ = flowZ ? clampZ((sign > 0 ? (oz + Lz * 0.08) : (oz + Lz * 0.92)) + shiftZ) : clampZ(dcz + shiftZ);
     } else {
-      // Default 'body_rake' — Ansys / SimScale Sculpted Showcase Curtain!
-      // Keeps the near camera-side lower flank clean so the car/wing body reads razor-sharp,
-      // while draping dense silky ribbons tightly across the nose, hood, windshield, roof,
-      // far-side fenders, and spiraling wake vortices!
-      const xUp = bcx - sign * (bL * 0.64 + this.rakeOffset * Lx * 0.22);
-      const zUp = bcz - sign * (bW * 0.64 + this.rakeOffset * Lz * 0.22);
+      // Default 'body_rake' — Sculpted Showcase Curtain, freely translatable across all 3 axes!
+      const xUp = bcx - sign * bL * 0.64 + shiftX;
+      const zUp = bcz - sign * bW * 0.64 + shiftZ;
 
-      // Zone A (45%): Tight multi-lane centerline + upper canopy ribbon curtain hugging the profile!
       const canopyLanes = [-0.24, -0.10, 0.0, 0.10, 0.24];
-      const rowsPerLane = Math.max(6, Math.round((n * 0.45) / canopyLanes.length));
+      const rowsPerLane = Math.max(5, Math.round((n * 0.45) / canopyLanes.length));
       for (const zFrac of canopyLanes) {
         for (let j = 0; j < rowsPerLane; j++) {
           const fy = Math.pow(j / Math.max(1, rowsPerLane - 1), 1.08);
-          const y = clampY(yLo + fy * (bH * 1.12));
+          const y = clampY(yLo + shiftY + fy * (bH * 1.12 * spread));
           if (!flowZ) {
-            seeds.push([clampX(xUp), y, clampZ(bcz + zFrac * bW)]);
+            seeds.push([clampX(xUp), y, clampZ(bcz + shiftZ + zFrac * bW * spread)]);
           } else {
-            seeds.push([clampX(bcx + zFrac * bL), y, clampZ(zUp)]);
+            seeds.push([clampX(bcx + shiftX + zFrac * bL * spread), y, clampZ(zUp)]);
           }
         }
       }
 
-      // Zone B (25%): Outer shoulder / fender / wingtip vortex-shedding filaments (far-side + upper near-side!)
       const sideCount = Math.max(12, Math.round(n * 0.25));
       for (let i = 0; i < sideCount; i++) {
         const f = i / Math.max(1, sideCount - 1);
         const onFarSide = i < sideCount * 0.65;
         const zFrac = onFarSide ? (-0.36 - 0.26 * (f / 0.65)) : (0.38 + 0.20 * ((f - 0.65) / 0.35));
         const yFrac = onFarSide ? ((i % 5) / 4) * 0.95 : (0.35 + ((i % 4) / 3) * 0.72);
-        const y = clampY(yLo + yFrac * bH * 1.05);
+        const y = clampY(yLo + shiftY + yFrac * bH * 1.05 * spread);
         if (!flowZ) {
-          seeds.push([clampX(xUp), y, clampZ(bcz + zFrac * bW)]);
+          seeds.push([clampX(xUp), y, clampZ(bcz + shiftZ + zFrac * bW * spread)]);
         } else {
-          seeds.push([clampX(bcx + zFrac * bL), y, clampZ(zUp)]);
+          seeds.push([clampX(bcx + shiftX + zFrac * bL * spread), y, clampZ(zUp)]);
         }
       }
 
-      // Zone C (30%): Downstream wake & rear-wingtip swirling vortex coils (bidirectional integration!)
-      const nC = Math.max(20, n - seeds.length);
-      const wCols = Math.max(6, Math.round(Math.sqrt(nC * 1.5)));
+      const nC = Math.max(16, n - seeds.length);
+      const wCols = Math.max(5, Math.round(Math.sqrt(nC * 1.5)));
       const wRows = Math.max(3, Math.ceil(nC / wCols));
-      const xWake = bcx + sign * (bL * 0.56);
-      const zWake = bcz + sign * (bW * 0.56);
+      const xWake = bcx + sign * bL * 0.56 + shiftX;
+      const zWake = bcz + sign * bW * 0.56 + shiftZ;
       for (let j = 0; j < wRows; j++) {
         const fy = (j + 0.35) / wRows;
-        const y = clampY(yLo + fy * bH * 1.02);
+        const y = clampY(yLo + shiftY + fy * bH * 1.02 * spread);
         for (let i = 0; i < wCols; i++) {
-          const fz = ((i + 0.5) / wCols - 0.5) * 1.18;
+          const fz = ((i + 0.5) / wCols - 0.5) * 1.18 * spread;
           if (!flowZ) {
-            seeds.push([clampX(xWake), y, clampZ(bcz + fz * bW)]);
+            seeds.push([clampX(xWake), y, clampZ(bcz + shiftZ + fz * bW)]);
           } else {
-            seeds.push([clampX(bcx + fz * bL), y, clampZ(zWake)]);
+            seeds.push([clampX(bcx + shiftX + fz * bL), y, clampZ(zWake)]);
           }
         }
       }
+    }
+
+    if (this.rakeMarker) {
+      this.rakeMarker.position.set(anchorX, anchorY, anchorZ);
+      this.rakeMarker.rotation.set(0, flowZ ? 0 : Math.PI * 0.5, 0);
+      const sScale = Math.max(0.5, Math.min(2.0, spread));
+      this.rakeMarker.scale.setScalar(sScale);
+      this.rakeMarker.visible = this.visible && (this.showRakeMarker || this.rakeMode === 'custom_point');
     }
     return seeds;
   }
@@ -312,23 +390,12 @@ export class StreamtubeVisualizer {
       const ny = y + (ds / 6) * (d1y + 2 * d2y + 2 * d3y + d4y);
       const nz = z + (ds / 6) * (d1z + 2 * d2z + 2 * d3z + d4z);
 
-      // Gentle boundary-gliding check so streamlines wrap cleanly around curved bodywork instead of clipping!
+      // Pure, unaltered RK4 integration of the GPU velocity field — terminate cleanly upon hitting solid/domain walls!
       if (!this._sampleVel(macro, mask, res, origin, dx, nx, ny, nz, k4)) {
-        // Try small outward offset (+Y or lateral) to skim smoothly over hood/fender curvature
-        const tryOffsets = [[0, dx * 0.45, 0], [0, 0, dx * 0.45], [0, 0, -dx * 0.45]];
-        let glided = false;
-        for (const [oxx, oyy, ozz] of tryOffsets) {
-          if (this._sampleVel(macro, mask, res, origin, dx, nx + oxx, ny + oyy, nz + ozz, k4)) {
-            x = nx + oxx; y = ny + oyy; z = nz + ozz;
-            glided = true;
-            break;
-          }
-        }
-        if (!glided) break;
-      } else {
-        if (Math.hypot(nx - x, ny - y, nz - z) < minStep) break;
-        x = nx; y = ny; z = nz;
+        break;
       }
+      if (Math.hypot(nx - x, ny - y, nz - z) < minStep) break;
+      x = nx; y = ny; z = nz;
 
       pts.push(x, y, z);
       spds.push(m1);
@@ -470,6 +537,12 @@ export class StreamtubeVisualizer {
       this.group.remove(this.tubeMesh);
       this.tubeMesh.geometry.dispose();
       this.tubeMesh = null;
+    }
+    if (this.rakeMarker) {
+      this.rakeMarker.traverse((c) => {
+        if (c.geometry) c.geometry.dispose();
+        if (c.material) c.material.dispose();
+      });
     }
     this.smokeMat.dispose();
     this.scene.remove(this.group);

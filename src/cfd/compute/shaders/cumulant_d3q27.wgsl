@@ -65,6 +65,7 @@ struct BoundaryNode {
 @group(0) @binding(6) var<storage, read> boundaryNodes: array<BoundaryNode>;
 @group(0) @binding(7) var<storage, read> bouzidiQ: array<f32>;
 @group(0) @binding(8) var<storage, read_write> boundaryTelemetry: array<vec4<f32>>; // per boundary node: [4*i+0]=Fp, [4*i+1]=Fv, [4*i+2]=M, [4*i+3]=(tauW, yPlus, cp, 0)
+@group(0) @binding(9) var<storage, read> cellToBoundary: array<u32>; // 0xFFFFFFFFu for interior fluid, else index into boundaryNodes
 
 const W1D = array<f32, 3>(1.0 / 6.0, 2.0 / 3.0, 1.0 / 6.0);
 
@@ -201,7 +202,7 @@ fn spongeViscosity(x: u32, y: u32, z: u32) -> f32 {
   }
   if (distFromExit >= sl) { return 0.0; }
   let t = 1.0 - f32(distFromExit) / f32(sl);
-  return 0.14 * t * t;
+  return 0.06 * t * t;
 }
 
 // Separable 3-pass D3Q27 Cumulant collision (Geier et al., 2015)
@@ -381,7 +382,18 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
 
-  // Pull populations from upstream neighbors (with free-slip / moving-ground wall reflection on lateral faces)
+  // Look up optional curved-wall Bouzidi / WMLES descriptor for this fluid cell (0xFFFFFFFFu if interior)
+  let bIdx = cellToBoundary[idx];
+  let isWallCell = (bIdx != 0xFFFFFFFFu) && (bIdx < sim.boundaryCount);
+  var bLinkMask: u32 = 0u;
+  var bQOffset: u32 = 0u;
+  if (isWallCell) {
+    let bnTmp = boundaryNodes[bIdx];
+    bLinkMask = bnTmp.solidLinkMask;
+    bQOffset = bnTmp.qOffset;
+  }
+
+  // Pull populations from upstream neighbors (with two-way pre-collision Bouzidi curved-wall IBB!)
   var f: array<f32, 27>;
   for (var q: u32 = 0u; q < 27u; q = q + 1u) {
     let cx = i32(q % 3u) - 1;
@@ -399,8 +411,37 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (!outX && !outY && !outZ) {
       let srcIdx = u32(sx) + u32(syi) * sy + u32(szi) * sz;
       if (solidMask[srcIdx] > 0u) {
-        // Temporary half-way bounce-back; refined to exact 2nd-order Bouzidi IBB in pass 2
-        f[q] = readPop(idx, 26u - q);
+        let opp = 26u - q;
+        let fOppSelf = readPop(idx, opp);
+        if (isWallCell && ((bLinkMask & (1u << opp)) != 0u)) {
+          // Exact 2nd-order Bouzidi, Firdaouss & Lallemand (2001) linear curved-wall IBB (read-only on popIn!)
+          let lowerMask = (1u << opp) - 1u;
+          let qIdx = bQOffset + countOneBits(bLinkMask & lowerMask);
+          let qFrac = clamp(bouzidiQ[qIdx], 0.12, 0.98);
+          var fWall: f32;
+          if (qFrac < 0.5) {
+            let fx = i32(x) + cx;
+            let fy = i32(y) + cy;
+            let fz = i32(z) + cz;
+            let inFwd = (fx >= 0 && fx < i32(nx) && fy >= 0 && fy < i32(ny) && fz >= 0 && fz < i32(nz));
+            if (inFwd) {
+              let fwdIdx = u32(fx) + u32(fy) * sy + u32(fz) * sz;
+              if (solidMask[fwdIdx] == 0u) {
+                fWall = 2.0 * qFrac * fOppSelf + (1.0 - 2.0 * qFrac) * readPop(fwdIdx, opp);
+              } else {
+                fWall = fOppSelf;
+              }
+            } else {
+              fWall = fOppSelf;
+            }
+          } else {
+            let inv2q = 1.0 / (2.0 * qFrac);
+            fWall = inv2q * fOppSelf + (1.0 - inv2q) * readPop(idx, q);
+          }
+          f[q] = max(0.0, fWall);
+        } else {
+          f[q] = fOppSelf;
+        }
       } else {
         f[q] = readPop(srcIdx, q);
       }
@@ -505,12 +546,39 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
 
-  // Effective viscosity = nu0 + grid-resolved SGS floor + WALE_sgs + Outlet Acoustic Sponge
-  let nuSgsFloor = select(0.0003, select(0.0010, 0.0022, sim.nx <= 64u), sim.nx <= 96u);
+  // Effective viscosity = nu0 + minimal LES stability floor + WALE_sgs + Two-Way Spalding WMLES nuWall + Acoustic Sponge
+  let nuSgsFloor = select(0.00004, select(0.00012, 0.0004, sim.nx <= 64u), sim.nx <= 96u);
   let nuBase = select(sim.nu0, max(sim.nu0, nuSgsFloor), (sim.flags & 1u) != 0u);
   var nuEff = nuBase + spongeViscosity(x, y, z);
   if ((sim.flags & 1u) != 0u) {
     nuEff = nuEff + computeWaleNu(x, y, z);
+  }
+  // Two-way Spalding (1961) WMLES wall-shear eddy-viscosity feedback directly into fluid collision!
+  if (isWallCell && ((sim.flags & 2u) != 0u)) {
+    let bnW = boundaryNodes[bIdx];
+    let wNorm = normalize(bnW.normalAndDist.xyz + vec3<f32>(1e-9, 0.0, 0.0));
+    let yDistW = max(0.35, bnW.normalAndDist.w);
+    let uVecW = vec3<f32>(ux, uy, uz);
+    let uTanW = length(uVecW - dot(uVecW, wNorm) * wNorm);
+    if (uTanW > 1e-6) {
+      let kappaW: f32 = 0.41;
+      let eMinusKBW: f32 = 0.11860;
+      let nuMol = max(1e-6, sim.nu0);
+      let uTauLamW = sqrt((nuMol * uTanW) / yDistW);
+      var uTauW = max(uTauLamW * 0.5, 0.042 * uTanW);
+      for (var itW: u32 = 0u; itW < 4u; itW = itW + 1u) {
+        let uPlusW = min(45.0, uTanW / max(1e-7, uTauW));
+        let kuW = kappaW * uPlusW;
+        let ekuW = exp(min(20.0, kuW));
+        let polyW = 1.0 + kuW + 0.5 * kuW * kuW + (1.0 / 6.0) * kuW * kuW * kuW;
+        let fvW = uPlusW + eMinusKBW * (ekuW - polyW) - (yDistW * uTauW) / nuMol;
+        let dfduW = 1.0 + eMinusKBW * kappaW * (ekuW - 1.0 - kuW - 0.5 * kuW * kuW);
+        let dfdtW = dfduW * (-uPlusW / max(1e-7, uTauW)) - yDistW / nuMol;
+        uTauW = clamp(uTauW - fvW / min(-1e-9, dfdtW), 1e-6, uTanW);
+      }
+      let nuEffWall = (uTauW * uTauW) / max(uTanW / yDistW, 1e-5);
+      nuEff = nuEff + clamp(nuEffWall - nuBase, 0.0, 0.08);
+    }
   }
   let tauEff = clamp(3.0 * nuEff + 0.5, 0.50003, 2.0);
   let w1 = 1.0 / tauEff;

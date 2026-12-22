@@ -301,10 +301,19 @@ class WindSimCFDV3 {
       sliceAxis: 'z',
       slicePosNorm: 0.0,
       sliceObliqueDeg: 0,
+      sliceOpacity: 0.88,
+      sliceDragMode: false,
       vortexMode: 'q_criterion',
       vortexThreshold: 0.18,
       streamRake: 'body_rake',
       streamSeeds: 96,
+      rakeX: 0.0,
+      rakeY: 0.0,
+      rakeZ: 0.0,
+      rakeSpread: 1.0,
+      rakePickMode: false,
+      inspectorOpen: false,
+      inspectorTab: 'slice',
 
       activeChartTab: 'residuals',
       wakeStationXL: 0.75,
@@ -365,6 +374,9 @@ class WindSimCFDV3 {
     this._lastMeshRebuildMs = 0;
     this._pausedByVisibility = false;
     this._liveResolveTimer = null;
+    this._sliceDragState = null;
+    this._raycaster = new THREE.Raycaster();
+    this._ndc = new THREE.Vector2();
   }
 
   log(msg, level = 'info') {
@@ -505,12 +517,19 @@ class WindSimCFDV3 {
       this._gizmoCtx = this._gizmoCanvas.getContext('2d');
     }
 
-    // 3D Cursor Probe pointer events
-    this.renderer.domElement.addEventListener('pointermove', (e) => this._handleProbeMove(e));
-    this.renderer.domElement.addEventListener('click', (e) => {
+    // 3D Cursor Probe, Direct 3D Cut-Slice Dragging, and Click-to-Place Streamline Rake
+    const domEl = this.renderer.domElement;
+    domEl.addEventListener('pointerdown', (e) => this._handleViewportPointerDown(e));
+    domEl.addEventListener('pointermove', (e) => this._handleViewportPointerMove(e));
+    window.addEventListener('pointerup', () => this._handleViewportPointerUp());
+    domEl.addEventListener('click', (e) => {
+      if (this.state.rakePickMode) {
+        this._handleRakePickClick(e);
+        return;
+      }
       if (e.shiftKey) this._handleProbePin(e);
     });
-    this.renderer.domElement.addEventListener('pointerleave', () => {
+    domEl.addEventListener('pointerleave', () => {
       const hud = $('vp-probe-hud');
       if (hud) hud.style.display = 'none';
       if (this.probe3D) this.probe3D.reticle.visible = false;
@@ -707,6 +726,15 @@ class WindSimCFDV3 {
     this.state.turbulenceModel = p.turbulenceModel || 'cumulant_wale_wmles';
     this.state.targetIter = p.targetIter || 650;
     this.state.materialPreset = p.materialPreset || 'clay';
+    this.state.slicePosNorm = 0.0;
+    this.state.sliceObliqueDeg = 0;
+    this.state.sliceDragMode = false;
+    this.state.rakeX = 0.0;
+    this.state.rakeY = 0.0;
+    this.state.rakeZ = 0.0;
+    this.state.rakeSpread = 1.0;
+    this.state.streamRake = 'body_rake';
+    this.state.rakePickMode = false;
     if (p.defaultLayers) {
       Object.assign(this.state.layers, p.defaultLayers);
     }
@@ -823,6 +851,7 @@ class WindSimCFDV3 {
       'ok'
     );
     this._updateLegend();
+    this._syncInspectorUI();
   }
 
   async prepareAndRun() {
@@ -930,6 +959,7 @@ class WindSimCFDV3 {
       axis: this.state.sliceAxis,
       positionNorm: this.state.slicePosNorm,
       obliqueYawDeg: this.state.sliceObliqueDeg,
+      opacity: this.state.sliceOpacity,
       fieldMode: this.state.sliceFieldMode,
       rangeMin: sMin,
       rangeMax: sMax,
@@ -937,6 +967,16 @@ class WindSimCFDV3 {
       showIsolines: L.sliceIsolines,
       showVectors: L.sliceVectors
     });
+
+    // Keep instanced slice velocity vectors immediately synchronized when moving/tilting/switching cut plane!
+    if (L.slice && L.sliceVectors && this.lastSnapshot?.macro && this.voxelResult && this.solverInfo) {
+      this.sliceViz.updateVectors(
+        this.lastSnapshot.macro,
+        this.voxelResult.mask,
+        this.voxelResult.res,
+        this.solverInfo.scaling.uLattice
+      );
+    }
 
     this.vortexViz.setConfig({
       visible: L.vortexIso,
@@ -949,6 +989,11 @@ class WindSimCFDV3 {
       visible: L.streamtubes,
       rakeMode: this.state.streamRake,
       seedCount: this.state.streamSeeds,
+      rakeX: this.state.rakeX,
+      rakeY: this.state.rakeY,
+      rakeZ: this.state.rakeZ,
+      rakeSpread: this.state.rakeSpread,
+      showRakeMarker: this.state.inspectorOpen && this.state.inspectorTab === 'rake',
       colormap: this.state.sliceColormap,
       animateSmoke: L.smokeAnimate
     });
@@ -981,6 +1026,101 @@ class WindSimCFDV3 {
     });
 
     this._updateLegend();
+    this._syncInspectorUI();
+  }
+
+  _syncInspectorUI() {
+    const dock = $('cfd-inspector-dock');
+    const launcher = $('btn-inspector-toggle');
+    if (dock) dock.style.display = this.state.inspectorOpen ? 'block' : 'none';
+    if (launcher) {
+      launcher.style.display = this.state.inspectorOpen ? 'none' : 'inline-flex';
+      launcher.setAttribute('aria-expanded', this.state.inspectorOpen ? 'true' : 'false');
+    }
+    document.querySelectorAll('[data-insp-tab]').forEach((b) => {
+      const act = b.dataset.inspTab === this.state.inspectorTab;
+      b.classList.toggle('is-active', act);
+      b.setAttribute('aria-selected', act ? 'true' : 'false');
+    });
+    document.querySelectorAll('[data-insp-panel]').forEach((p) => {
+      p.classList.toggle('is-active', p.dataset.inspPanel === this.state.inspectorTab);
+    });
+
+    // Axis buttons across BOTH sidebar & on-viewport inspector dock
+    document.querySelectorAll('[data-axis]').forEach((b) => {
+      b.classList.toggle('is-active', b.dataset.axis === this.state.sliceAxis);
+    });
+
+    const coord = this.sliceViz ? this.sliceViz.getAxisCoordinateMeters() : { axisLabel: this.state.sliceAxis.toUpperCase(), meters: 0 };
+    const meterSign = coord.meters >= 0 ? '+' : '';
+    const meterStr = `${coord.axisLabel} = ${meterSign}${coord.meters.toFixed(2)} m`;
+
+    const setVal = (id, v) => { const el = $(id); if (el) el.value = String(v); };
+    const setTxt = (id, v) => { const el = $(id); if (el) el.textContent = v; };
+
+    setVal('s-slice-pos', this.state.slicePosNorm);
+    setTxt('v-slice-pos', `${Math.round(this.state.slicePosNorm * 100)}% (${meterStr})`);
+    setVal('i-slice-pos', this.state.slicePosNorm);
+    setTxt('iv-slice-pos', meterStr);
+
+    setVal('s-slice-oblique', this.state.sliceObliqueDeg);
+    setTxt('v-slice-oblique', `${this.state.sliceObliqueDeg}°`);
+    setVal('i-slice-tilt', this.state.sliceObliqueDeg);
+    setTxt('iv-slice-tilt', `${this.state.sliceObliqueDeg}°`);
+
+    setVal('s-slice-opacity', this.state.sliceOpacity);
+    setTxt('v-slice-opacity', `${Math.round(this.state.sliceOpacity * 100)}%`);
+    setVal('i-slice-opacity', this.state.sliceOpacity);
+    setTxt('iv-slice-opacity', `${Math.round(this.state.sliceOpacity * 100)}%`);
+
+    setVal('s-field', this.state.sliceFieldMode);
+    setVal('i-slice-field', this.state.sliceFieldMode);
+
+    setVal('s-surface-field', this.state.surfaceFieldMode);
+    setVal('i-surface-field', this.state.surfaceFieldMode);
+
+    setVal('s-stream-rake', this.state.streamRake);
+    setVal('i-rake-mode', this.state.streamRake);
+    setVal('i-rake-x', this.state.rakeX);
+    setTxt('iv-rake-x', `${Math.round(this.state.rakeX * 100)}%`);
+    setVal('i-rake-y', this.state.rakeY);
+    setTxt('iv-rake-y', `${Math.round(this.state.rakeY * 100)}%`);
+    setVal('i-rake-z', this.state.rakeZ);
+    setTxt('iv-rake-z', `${Math.round(this.state.rakeZ * 100)}%`);
+    setVal('i-rake-spread', this.state.rakeSpread);
+    setTxt('iv-rake-spread', `${this.state.rakeSpread.toFixed(2)}×`);
+    setVal('s-stream-count', this.state.streamSeeds);
+    setTxt('v-stream-count', String(this.state.streamSeeds));
+    setVal('i-rake-count', this.state.streamSeeds);
+    setTxt('iv-rake-count', String(this.state.streamSeeds));
+
+    setVal('s-vortex-mode', this.state.vortexMode);
+    setVal('i-vortex-mode', this.state.vortexMode);
+    setVal('s-vortex-thresh', this.state.vortexThreshold);
+    setTxt('v-vortex-thresh', `${Math.round(this.state.vortexThreshold * 100)}%`);
+    setVal('i-vortex-thresh', this.state.vortexThreshold);
+    setTxt('iv-vortex-thresh', `${Math.round(this.state.vortexThreshold * 100)}%`);
+
+    const dragBtn = $('btn-slice-drag');
+    if (dragBtn) {
+      dragBtn.classList.toggle('is-active', !!this.state.sliceDragMode);
+      dragBtn.setAttribute('aria-pressed', this.state.sliceDragMode ? 'true' : 'false');
+    }
+    const pickBtn = $('btn-rake-pick');
+    if (pickBtn) {
+      pickBtn.classList.toggle('is-active', !!this.state.rakePickMode);
+      pickBtn.setAttribute('aria-pressed', this.state.rakePickMode ? 'true' : 'false');
+    }
+    const isoBtn = $('btn-insp-isolines');
+    if (isoBtn) {
+      isoBtn.classList.toggle('is-active', !!this.state.layers.sliceIsolines);
+      isoBtn.setAttribute('aria-pressed', this.state.layers.sliceIsolines ? 'true' : 'false');
+    }
+    const vp = $('cfd-viewport');
+    if (vp) {
+      vp.classList.toggle('is-picking-3d', !!this.state.rakePickMode);
+      vp.classList.toggle('is-dragging-slice', !!this.state.sliceDragMode);
+    }
   }
 
   _updateLegend() {
@@ -1003,10 +1143,15 @@ class WindSimCFDV3 {
       title = 'A/B Surface ΔCp (Run B − Run A)';
       lo = '-0.50'; mid = '0.00'; hi = '+0.50';
     } else if (!this.state.layers.slice && !this.state.layers.streamtubes && this.state.layers.surfaceField) {
-      title = this.state.surfaceFieldMode === 0 ? 'Surface Pressure Coeff Cp' : 'Surface Tangential Flow';
-      lo = this.state.surfaceFieldMode === 0 ? '-0.85' : '0.0';
-      mid = this.state.surfaceFieldMode === 0 ? '0.00' : '0.85';
-      hi = this.state.surfaceFieldMode === 0 ? '+0.85' : '1.70';
+      if (this.state.surfaceFieldMode === 0) {
+        title = 'Surface Pressure Coeff Cp'; lo = '-0.85'; mid = '0.00'; hi = '+0.85';
+      } else if (this.state.surfaceFieldMode === 1) {
+        title = 'Surface Velocity |u| / U∞'; lo = '0.05'; mid = '0.88'; hi = '1.70';
+      } else if (this.state.surfaceFieldMode === 2) {
+        title = 'Surface Vorticity |ω|'; lo = '0.0'; mid = 'Mid'; hi = 'Peak';
+      } else {
+        title = 'Near-Wall Shear τw'; lo = '0.0'; mid = 'Mid'; hi = 'High';
+      }
     } else if (this.state.layers.slice && this.state.sliceFieldMode === 1) {
       title = 'Pressure Coefficient Cp';
       lo = '-0.90'; mid = '0.00'; hi = '+0.90';
@@ -1185,6 +1330,116 @@ class WindSimCFDV3 {
     }
   }
 
+  _raycastFromClient(clientX, clientY, targets) {
+    const rect = this.renderer.domElement.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return null;
+    this._ndc.x = ((clientX - rect.left) / rect.width) * 2 - 1;
+    this._ndc.y = -((clientY - rect.top) / rect.height) * 2 + 1;
+    this._raycaster.setFromCamera(this._ndc, this.camera);
+    const valid = (targets || []).filter(Boolean);
+    if (!valid.length) return null;
+    const hits = this._raycaster.intersectObjects(valid, false);
+    return hits.length ? hits[0] : null;
+  }
+
+  _handleViewportPointerDown(e) {
+    if (e.button !== 0) return;
+    if (!this.state.layers.slice || !this.sliceViz?.hasField) return;
+    if (!this.state.sliceDragMode && !e.altKey) return;
+
+    const hit = this._raycastFromClient(e.clientX, e.clientY, [this.sliceViz.getRaycastTarget()]);
+    if (!hit) return;
+
+    // Virtual drag plane containing the hit point & aligned with the slice axis (classic 3D gizmo 1D drag!)
+    const axis = this.sliceViz.getAxisUnitVector(new THREE.Vector3());
+    const camDir = this.camera.getWorldDirection(new THREE.Vector3());
+    const side = new THREE.Vector3().crossVectors(camDir, axis);
+    if (side.lengthSq() < 1e-6) side.set(0, 1, 0);
+    const dragNormal = new THREE.Vector3().crossVectors(axis, side).normalize();
+    const dragPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(dragNormal, hit.point);
+
+    this._sliceDragState = { dragPlane, startAxisOffset: hit.point.clone().sub(this.sliceViz.getWorldPlaneCenter(new THREE.Vector3())) };
+    this.controls.enabled = false;
+    this.sliceViz.setDragHighlight(true);
+    const hud = $('vp-probe-hud');
+    if (hud) hud.style.display = 'none';
+    if (this.probe3D) this.probe3D.reticle.visible = false;
+    e.preventDefault();
+  }
+
+  _handleViewportPointerMove(e) {
+    if (this._sliceDragState) {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this._ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this._ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this._raycaster.setFromCamera(this._ndc, this.camera);
+      const hitPt = new THREE.Vector3();
+      if (this._raycaster.ray.intersectPlane(this._sliceDragState.dragPlane, hitPt)) {
+        hitPt.sub(this._sliceDragState.startAxisOffset);
+        this.state.slicePosNorm = this.sliceViz.setPositionFromWorldCoord(hitPt);
+        this._syncInspectorUI();
+        if (this.state.layers.sliceVectors && this.lastSnapshot?.macro && this.voxelResult && this.solverInfo) {
+          this.sliceViz.updateVectors(
+            this.lastSnapshot.macro,
+            this.voxelResult.mask,
+            this.voxelResult.res,
+            this.solverInfo.scaling.uLattice
+          );
+        }
+      }
+      return;
+    }
+    this._handleProbeMove(e);
+  }
+
+  _handleViewportPointerUp() {
+    if (!this._sliceDragState) return;
+    this._sliceDragState = null;
+    this.controls.enabled = true;
+    if (this.sliceViz) this.sliceViz.setDragHighlight(false);
+  }
+
+  _handleRakePickClick(e) {
+    if (!this.voxelResult) return;
+    const targets = [
+      this.sliceViz ? this.sliceViz.getRaycastTarget() : null,
+      this.state.layers.specimen ? this.specimenMesh : null
+    ];
+    let worldPt = null;
+    const hit = this._raycastFromClient(e.clientX, e.clientY, targets);
+    if (hit) {
+      worldPt = hit.point.clone();
+      if (hit.object.userData?.isSpecimenMesh && hit.face) {
+        const nrm = hit.face.normal.clone().transformDirection(hit.object.matrixWorld).normalize();
+        worldPt.addScaledVector(nrm, this.voxelResult.dx * 2.0);
+      }
+    } else {
+      const rect = this.renderer.domElement.getBoundingClientRect();
+      this._ndc.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+      this._ndc.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+      this._raycaster.setFromCamera(this._ndc, this.camera);
+      const center = this.controls.target.clone();
+      const camNormal = this.camera.getWorldDirection(new THREE.Vector3()).negate();
+      const airPlane = new THREE.Plane().setFromNormalAndCoplanarPoint(camNormal, center);
+      const pt = new THREE.Vector3();
+      if (this._raycaster.ray.intersectPlane(airPlane, pt)) worldPt = pt;
+    }
+    if (!worldPt) return;
+
+    const [Lx, Ly, Lz] = this.voxelResult.domainSize;
+    const [ox, oy, oz] = this.voxelResult.origin;
+    const dcx = ox + Lx * 0.5, dcy = oy + Ly * 0.5, dcz = oz + Lz * 0.5;
+    this.state.rakeX = Math.max(-0.85, Math.min(0.85, (worldPt.x - dcx) / (Lx * 0.46)));
+    this.state.rakeY = Math.max(-0.85, Math.min(0.85, (worldPt.y - dcy) / (Ly * 0.46)));
+    this.state.rakeZ = Math.max(-0.85, Math.min(0.85, (worldPt.z - dcz) / (Lz * 0.46)));
+    this.state.streamRake = 'custom_point';
+    this.state.layers.streamtubes = true;
+    this.state.rakePickMode = false;
+    this._syncLayerVisibility();
+    this._refreshDerivedVisualizations(true);
+    toast(`Placed 3D streamline cluster at (${worldPt.x.toFixed(2)}, ${worldPt.y.toFixed(2)}, ${worldPt.z.toFixed(2)}) m`, 'ok');
+  }
+
   _handleProbeMove(e) {
     if (!this.probe3D || !this.lastSnapshot || !this.voxelResult || !this.solverInfo) return;
     const targets = [
@@ -1214,6 +1469,7 @@ class WindSimCFDV3 {
     const hit = this.probe3D.raycastAtClient(e.clientX, e.clientY, targets, this.lastSnapshot, this.voxelResult, this.solverInfo.scaling);
     if (hit) {
       const p = this.probe3D.pinProbe(hit);
+      if ($('r-pin-count')) $('r-pin-count').textContent = String(this.probe3D.pinnedProbes.length);
       this.log(`Pinned Pitot #${p.id} at (${hit.worldPos.map((v) => v.toFixed(2)).join(', ')}) |u|=${hit.speedMs.toFixed(2)} m/s, Cp=${hit.cp.toFixed(3)}`, 'ok');
       toast(`Pinned virtual Pitot probe #${p.id}`, 'ok');
     }
@@ -1287,7 +1543,14 @@ class WindSimCFDV3 {
     if (view === 'xy') this.camera.position.set(target.x, target.y + bRad * 0.12, target.z + bRad * 2.85);
     else if (view === 'xz') this.camera.position.set(target.x, target.y + bRad * 3.1, target.z + 0.01);
     else if (view === 'yz') this.camera.position.set(target.x - flowSign * bRad * 2.8, target.y + bRad * 0.35, target.z);
-    else {
+    else if (view === 'wake') {
+      // Rear 3/4 wake inspection view looking straight at diffuser, rear wing, and twin vortex cores!
+      this.camera.position.set(
+        target.x + flowSign * bRad * 2.25,
+        target.y + bRad * 0.96,
+        target.z + bRad * 1.95
+      );
+    } else {
       // Dramatic low 3/4 automotive/aerospace wind-tunnel showcase angle!
       this.camera.position.set(
         target.x - flowSign * bRad * 1.92,
@@ -1542,6 +1805,13 @@ class WindSimCFDV3 {
     if (this.vortexViz && this.vortexViz.mesh) this.vortexViz.mesh.visible = false;
     if (this.streamViz && this.streamViz.tubeMesh) this.streamViz.tubeMesh.visible = false;
     if (this.particleViz) this.particleViz.clearField();
+    if (this.probe3D) {
+      this.probe3D.clearPins();
+      this.probe3D.reticle.visible = false;
+      if ($('r-pin-count')) $('r-pin-count').textContent = '0';
+    }
+    const probeHud = $('vp-probe-hud');
+    if (probeHud) probeHud.style.display = 'none';
     this._updateLegend();
   }
 
@@ -1559,6 +1829,7 @@ class WindSimCFDV3 {
     this._solverEpoch++;
     this.state.running = false;
     this.state.stepping = false;
+    this.state.iteration = 0;
     this._pausedByVisibility = false;
     this.solverInfo = null;
     this._clearStaleFlowViz();
@@ -1861,23 +2132,75 @@ class WindSimCFDV3 {
         const k = btn.dataset.layer;
         this.state.layers[k] = !this.state.layers[k];
         if (k === 'surfaceField' && this.state.layers.surfaceField) this.state.layers.deltaCpMode = false;
+        // Contextual auto-open: turning Cut Slice ON immediately reveals the plane/offset/drag inspector!
+        if (k === 'slice' && this.state.layers.slice) {
+          this.state.inspectorOpen = true;
+          this.state.inspectorTab = 'slice';
+        } else if (k === 'slice' && !this.state.layers.slice) {
+          this.state.sliceDragMode = false;
+        }
         this._syncLayerVisibility();
         if (k === 'vortexIso' || k === 'streamtubes' || k === 'sliceVectors' || k === 'flowParticles') {
-          this._refreshDerivedVisualizations();
+          this._refreshDerivedVisualizations(true);
         }
       });
     });
 
-    // Visualization settings
-    $('s-field')?.addEventListener('change', (e) => {
-      this.state.sliceFieldMode = parseInt(e.target.value, 10);
+    // Contextual On-Viewport Inspector Dock Controls
+    $('btn-inspector-toggle')?.addEventListener('click', () => {
+      this.state.inspectorOpen = true;
+      if (!this.state.layers.slice && this.state.layers.streamtubes && this.state.inspectorTab === 'slice') {
+        this.state.inspectorTab = 'rake';
+      }
       this._syncLayerVisibility();
     });
+    $('btn-inspector-close')?.addEventListener('click', () => {
+      this.state.inspectorOpen = false;
+      this.state.sliceDragMode = false;
+      this.state.rakePickMode = false;
+      this._syncLayerVisibility();
+    });
+    document.querySelectorAll('[data-insp-tab]').forEach((tabBtn) => {
+      tabBtn.addEventListener('click', () => {
+        const tab = tabBtn.dataset.inspTab;
+        this.state.inspectorTab = tab;
+        if (tab === 'slice' && !this.state.layers.slice) {
+          this.state.layers.slice = true;
+        } else if (tab === 'rake' && !this.state.layers.streamtubes) {
+          this.state.layers.streamtubes = true;
+          this._refreshDerivedVisualizations(true);
+        } else if (tab === 'vortex' && !this.state.layers.vortexIso) {
+          this.state.layers.vortexIso = true;
+          this._refreshDerivedVisualizations(true);
+        } else if (tab === 'surface' && !this.state.layers.surfaceField) {
+          this.state.layers.surfaceField = true;
+        }
+        this._syncLayerVisibility();
+      });
+    });
+
+    // Visualization settings (synchronized across BOTH sidebar and floating Inspector Dock!)
+    const setSliceField = (val) => {
+      this.state.sliceFieldMode = parseInt(val, 10);
+      this._syncLayerVisibility();
+    };
+    $('s-field')?.addEventListener('change', (e) => setSliceField(e.target.value));
+    $('i-slice-field')?.addEventListener('change', (e) => setSliceField(e.target.value));
+
+    const setSurfaceField = (val) => {
+      this.state.surfaceFieldMode = parseInt(val, 10);
+      this.state.layers.surfaceField = true;
+      this.state.layers.deltaCpMode = false;
+      this._syncLayerVisibility();
+    };
+    $('s-surface-field')?.addEventListener('change', (e) => setSurfaceField(e.target.value));
+    $('i-surface-field')?.addEventListener('change', (e) => setSurfaceField(e.target.value));
+
     $('s-colormap')?.addEventListener('change', (e) => {
       this.state.sliceColormap = e.target.value;
       this.sliceViz.setColormap(this.state.sliceColormap);
       this._syncLayerVisibility();
-      this._refreshDerivedVisualizations();
+      this._refreshDerivedVisualizations(true);
     });
     $('s-surface-cmap')?.addEventListener('change', (e) => {
       this.state.surfaceColormap = e.target.value;
@@ -1887,35 +2210,116 @@ class WindSimCFDV3 {
     document.querySelectorAll('[data-axis]').forEach((btn) => {
       btn.addEventListener('click', () => {
         this.state.sliceAxis = btn.dataset.axis;
-        document.querySelectorAll('[data-axis]').forEach((b) => b.classList.toggle('is-active', b === btn));
+        this.state.layers.slice = true;
         this._syncLayerVisibility();
       });
     });
-    $('s-slice-pos')?.addEventListener('input', (e) => {
-      this.state.slicePosNorm = parseFloat(e.target.value);
-      if ($('v-slice-pos')) $('v-slice-pos').textContent = `${Math.round(this.state.slicePosNorm * 100)}%`;
+
+    const setSlicePos = (val) => {
+      this.state.slicePosNorm = parseFloat(val);
+      this.state.layers.slice = true;
+      this._syncLayerVisibility();
+    };
+    $('s-slice-pos')?.addEventListener('input', (e) => setSlicePos(e.target.value));
+    $('i-slice-pos')?.addEventListener('input', (e) => setSlicePos(e.target.value));
+
+    const setSliceTilt = (val) => {
+      this.state.sliceObliqueDeg = parseFloat(val);
+      this.state.layers.slice = true;
+      this._syncLayerVisibility();
+    };
+    $('s-slice-oblique')?.addEventListener('input', (e) => setSliceTilt(e.target.value));
+    $('i-slice-tilt')?.addEventListener('input', (e) => setSliceTilt(e.target.value));
+
+    const setSliceOpacity = (val) => {
+      this.state.sliceOpacity = parseFloat(val);
+      this._syncLayerVisibility();
+    };
+    $('s-slice-opacity')?.addEventListener('input', (e) => setSliceOpacity(e.target.value));
+    $('i-slice-opacity')?.addEventListener('input', (e) => setSliceOpacity(e.target.value));
+
+    $('btn-slice-drag')?.addEventListener('click', () => {
+      this.state.sliceDragMode = !this.state.sliceDragMode;
+      if (this.state.sliceDragMode) {
+        this.state.layers.slice = true;
+        this.state.rakePickMode = false;
+        toast('Drag 3D active — grab the cut plane in the viewport to slide it', 'info');
+      }
       this._syncLayerVisibility();
     });
-    $('s-slice-oblique')?.addEventListener('input', (e) => {
-      this.state.sliceObliqueDeg = parseFloat(e.target.value);
-      if ($('v-slice-oblique')) $('v-slice-oblique').textContent = `${this.state.sliceObliqueDeg}°`;
+    $('btn-slice-center')?.addEventListener('click', () => {
+      this.state.slicePosNorm = 0.0;
+      this.state.sliceObliqueDeg = 0;
       this._syncLayerVisibility();
     });
-    $('s-vortex-mode')?.addEventListener('change', (e) => {
-      this.state.vortexMode = e.target.value;
+
+    const setVortexMode = (val) => {
+      this.state.vortexMode = val;
       this._syncLayerVisibility();
-      this._refreshDerivedVisualizations();
+      this._refreshDerivedVisualizations(true);
+    };
+    $('s-vortex-mode')?.addEventListener('change', (e) => setVortexMode(e.target.value));
+    $('i-vortex-mode')?.addEventListener('change', (e) => setVortexMode(e.target.value));
+
+    const setVortexThresh = (val) => {
+      this.state.vortexThreshold = parseFloat(val);
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations(true);
+    };
+    $('s-vortex-thresh')?.addEventListener('input', (e) => setVortexThresh(e.target.value));
+    $('i-vortex-thresh')?.addEventListener('input', (e) => setVortexThresh(e.target.value));
+
+    const setStreamRake = (val) => {
+      this.state.streamRake = val;
+      this.state.layers.streamtubes = true;
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations(true);
+    };
+    $('s-stream-rake')?.addEventListener('change', (e) => setStreamRake(e.target.value));
+    $('i-rake-mode')?.addEventListener('change', (e) => setStreamRake(e.target.value));
+
+    const updateRakeNow = () => {
+      this.state.layers.streamtubes = true;
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations(true);
+    };
+    $('i-rake-x')?.addEventListener('input', (e) => { this.state.rakeX = parseFloat(e.target.value); updateRakeNow(); });
+    $('i-rake-y')?.addEventListener('input', (e) => { this.state.rakeY = parseFloat(e.target.value); updateRakeNow(); });
+    $('i-rake-z')?.addEventListener('input', (e) => { this.state.rakeZ = parseFloat(e.target.value); updateRakeNow(); });
+    $('i-rake-spread')?.addEventListener('input', (e) => { this.state.rakeSpread = parseFloat(e.target.value); updateRakeNow(); });
+    const setStreamCount = (val) => {
+      this.state.streamSeeds = parseInt(val, 10);
+      updateRakeNow();
+    };
+    $('s-stream-count')?.addEventListener('input', (e) => setStreamCount(e.target.value));
+    $('i-rake-count')?.addEventListener('input', (e) => setStreamCount(e.target.value));
+
+    $('btn-rake-pick')?.addEventListener('click', () => {
+      this.state.rakePickMode = !this.state.rakePickMode;
+      if (this.state.rakePickMode) {
+        this.state.sliceDragMode = false;
+        toast('Click anywhere in the 3D tunnel or cut slice to drop the streamline cluster', 'info');
+      }
+      this._syncInspectorUI();
     });
-    $('s-vortex-thresh')?.addEventListener('input', (e) => {
-      this.state.vortexThreshold = parseFloat(e.target.value);
-      if ($('v-vortex-thresh')) $('v-vortex-thresh').textContent = `${Math.round(this.state.vortexThreshold * 100)}%`;
-      this._syncLayerVisibility();
-      this._refreshDerivedVisualizations();
+    $('btn-rake-reset')?.addEventListener('click', () => {
+      this.state.rakeX = 0.0;
+      this.state.rakeY = 0.0;
+      this.state.rakeZ = 0.0;
+      this.state.rakeSpread = 1.0;
+      this.state.streamSeeds = 96;
+      this.state.streamRake = 'body_rake';
+      this.state.rakePickMode = false;
+      updateRakeNow();
     });
-    $('s-stream-rake')?.addEventListener('change', (e) => {
-      this.state.streamRake = e.target.value;
+    $('btn-insp-isolines')?.addEventListener('click', () => {
+      this.state.layers.sliceIsolines = !this.state.layers.sliceIsolines;
       this._syncLayerVisibility();
-      this._refreshDerivedVisualizations();
+    });
+    $('btn-clear-pins')?.addEventListener('click', () => {
+      if (this.probe3D) this.probe3D.clearPins();
+      if ($('r-pin-count')) $('r-pin-count').textContent = '0';
+      toast('Cleared pinned virtual Pitot probes', 'info');
     });
 
     // Camera Presets

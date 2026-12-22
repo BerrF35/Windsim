@@ -108,10 +108,17 @@ export function solveSpaldingWall(uTan, yDist, nu0, rho = 1.0) {
   return { uTau, yPlus, tauWall, nuWall };
 }
 
+export function getNuSgsFloor(gridNx = 128) {
+  if (gridNx <= 64) return 0.0004;
+  if (gridNx <= 96) return 0.00012;
+  return 0.00004;
+}
+
 /**
  * Derive exact lattice-to-physical scaling from physical flow conditions.
- * Because D3Q27 Cumulant + WALE + WMLES supports nu_lat down to 5e-6 (tau -> 0.500015),
- * Re_actual matches Re_target cleanly up to Re ~ 1e7!
+ * Reports 100% honest effective bulk Reynolds number (accounting for any active LES
+ * grid stabilization floor `getNuSgsFloor(gridNx)` while preserving molecular `nuLattice`
+ * for Spalding WMLES inner-layer modeling).
  */
 export function computePhysicalScaling(params) {
   const {
@@ -122,7 +129,9 @@ export function computePhysicalScaling(params) {
     dx = 0.1,
     uLattice = 0.08,
     minNuLattice = 5e-6,
-    manualTau = null
+    manualTau = null,
+    gridNx = null,
+    useWale = false
   } = params || {};
 
   const uLat = Math.max(0.01, Math.min(0.16, uLattice));
@@ -143,7 +152,9 @@ export function computePhysicalScaling(params) {
     tau0 = 3.0 * nuLat + 0.5;
   }
 
-  const reActual = (uLat * Llat) / Math.max(1e-12, nuLat);
+  const nuSgsFloor = (useWale && Number.isFinite(gridNx)) ? getNuSgsFloor(gridNx) : 0;
+  const nuEffectiveBulk = Math.max(nuLat, nuSgsFloor);
+  const reActual = (uLat * Llat) / Math.max(1e-12, nuEffectiveBulk);
   const reErrorPct = reTarget > 0 ? Math.abs(reActual - reTarget) / reTarget * 100 : 0;
 
   // Physical conversion factors
@@ -171,6 +182,8 @@ export function computePhysicalScaling(params) {
     dt,
     uLattice: uLat,
     nuLattice: nuLat,
+    nuSgsFloor,
+    nuEffectiveBulk,
     tau0,
     reTarget,
     reActual,

@@ -49,7 +49,8 @@ export class SliceLICVisualizer {
         uShowLIC: { value: 1.0 },
         uShowIsolines: { value: 1.0 },
         uTime: { value: 0.0 },
-        uHasField: { value: 0.0 }
+        uHasField: { value: 0.0 },
+        uHighlight: { value: 0.0 }
       },
       vertexShader: /* glsl */ `
         out vec3 vWorldPos;
@@ -79,6 +80,7 @@ export class SliceLICVisualizer {
         uniform float uShowIsolines;
         uniform float uTime;
         uniform float uHasField;
+        uniform float uHighlight;
 
         in vec3 vWorldPos;
         in vec2 vUv;
@@ -164,10 +166,12 @@ export class SliceLICVisualizer {
             col = mix(col, vec3(0.05, 0.06, 0.09), line * 0.44);
           }
 
-          // Clean thin border highlight around cut-plane perimeter
+          // Clean thin border highlight around cut-plane perimeter (glows crisp orange when dragging in 3D!)
           float edgeDist = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
-          float border = 1.0 - smoothstep(0.002, 0.006, edgeDist);
-          col = mix(col, vec3(0.85, 0.88, 0.92), border * 0.55);
+          float borderW = mix(0.006, 0.014, uHighlight);
+          float border = 1.0 - smoothstep(0.002, borderW, edgeDist);
+          vec3 borderCol = mix(vec3(0.85, 0.88, 0.92), vec3(0.95, 0.42, 0.24), uHighlight);
+          col = mix(col, borderCol, border * mix(0.55, 0.95, uHighlight));
 
           fragColor = vec4(col, uOpacity);
         }
@@ -319,7 +323,47 @@ export class SliceLICVisualizer {
   }
 
   getRaycastTarget() {
-    return this.visible ? this.planeMesh : null;
+    return (this.visible && this.hasField) ? this.planeMesh : null;
+  }
+
+  setDragHighlight(active) {
+    this.material.uniforms.uHighlight.value = active ? 1.0 : 0.0;
+  }
+
+  getAxisCoordinateMeters() {
+    const [Lx, Ly, Lz] = this.domainSize;
+    const t = Math.max(-0.98, Math.min(0.98, this.positionNorm));
+    if (this.axis === 'x') {
+      return { axisLabel: 'X', meters: this.origin[0] + Lx * 0.5 + t * Lx * 0.5 };
+    }
+    if (this.axis === 'y') {
+      return { axisLabel: 'Y', meters: this.origin[1] + Ly * 0.5 + t * Ly * 0.5 };
+    }
+    return { axisLabel: 'Z', meters: this.origin[2] + Lz * 0.5 + t * Lz * 0.5 };
+  }
+
+  getAxisUnitVector(out = new THREE.Vector3()) {
+    if (this.axis === 'x') return out.set(1, 0, 0);
+    if (this.axis === 'y') return out.set(0, 1, 0);
+    return out.set(0, 0, 1);
+  }
+
+  getWorldPlaneCenter(out = new THREE.Vector3()) {
+    return out.copy(this.planeMesh.position);
+  }
+
+  setPositionFromWorldCoord(worldPt) {
+    const [Lx, Ly, Lz] = this.domainSize;
+    const cx = this.origin[0] + Lx * 0.5;
+    const cy = this.origin[1] + Ly * 0.5;
+    const cz = this.origin[2] + Lz * 0.5;
+    let norm = 0;
+    if (this.axis === 'x') norm = (worldPt.x - cx) / Math.max(1e-4, Lx * 0.5);
+    else if (this.axis === 'y') norm = (worldPt.y - cy) / Math.max(1e-4, Ly * 0.5);
+    else norm = (worldPt.z - cz) / Math.max(1e-4, Lz * 0.5);
+    this.positionNorm = Math.max(-0.95, Math.min(0.95, norm));
+    this._updateTransform();
+    return this.positionNorm;
   }
 
   tick(elapsed) {

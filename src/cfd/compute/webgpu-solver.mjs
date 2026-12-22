@@ -83,6 +83,8 @@ export class WebGPULBMSolver {
     this._hasPrevMacro = false;
     this._hostTelem = null;
     this._hostYPlus = null;
+    this._hostMask = null;
+    this._lastFluidRhoInf = 1.0;
     this._uniformBufScratch = new ArrayBuffer(80);
     this._uniformU32 = new Uint32Array(this._uniformBufScratch);
     this._uniformF32 = new Float32Array(this._uniformBufScratch);
@@ -174,6 +176,8 @@ export class WebGPULBMSolver {
     this._hasPrevMacro = false;
     this._hostTelem = null;
     this._hostYPlus = null;
+    this._hostMask = null;
+    this._lastFluidRhoInf = 1.0;
   }
 
   _buildInitialPopPacked(cellCount, ux, uy, uz) {
@@ -291,6 +295,21 @@ export class WebGPULBMSolver {
       usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC
     });
 
+    // Cell-to-BoundaryNode O(1) lookup table for two-way pre-collision Bouzidi & Spalding WMLES inside stepMain
+    const cellToBoundary = new Uint32Array(cellCount);
+    cellToBoundary.fill(0xffffffff);
+    if (bCount > 0 && boundaryData) {
+      for (let i = 0; i < bCount; i++) {
+        const ci = boundaryData.cellIdx[i];
+        if (ci < cellCount) cellToBoundary[ci] = i;
+      }
+    }
+    const cellToBoundaryBuf = device.createBuffer({
+      size: cellCount * 4,
+      usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST
+    });
+    device.queue.writeBuffer(cellToBoundaryBuf, 0, cellToBoundary);
+
     const uniformBuf = device.createBuffer({
       size: 80, // 20 * 4 bytes
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
@@ -309,7 +328,10 @@ export class WebGPULBMSolver {
           { binding: 2, resource: { buffer: pOut } },
           { binding: 3, resource: { buffer: maskBuf } },
           { binding: 4, resource: { buffer: mOut } },
-          { binding: 5, resource: { buffer: mPrev } }
+          { binding: 5, resource: { buffer: mPrev } },
+          { binding: 6, resource: { buffer: bNodesBuf } },
+          { binding: 7, resource: { buffer: qBuf } },
+          { binding: 9, resource: { buffer: cellToBoundaryBuf } }
         ]
       }),
       bouzidi: device.createBindGroup({
@@ -341,7 +363,7 @@ export class WebGPULBMSolver {
       cellCount,
       boundaryCount: bCount,
       boundaryNormals: boundaryData?.normals ? new Float32Array(boundaryData.normals) : null,
-      buffers: { popA, popB, maskBuf, macroA, macroB, derivedBuf, bNodesBuf, qBuf, bTelemBuf, uniformBuf, derivedUniformBuf },
+      buffers: { popA, popB, maskBuf, macroA, macroB, derivedBuf, bNodesBuf, qBuf, bTelemBuf, cellToBoundaryBuf, uniformBuf, derivedUniformBuf },
       bg0: makeBindGroups(popA, popB, macroA, macroB),
       bg1: makeBindGroups(popB, popA, macroB, macroA)
     };
@@ -361,7 +383,10 @@ export class WebGPULBMSolver {
     this._hostDerived = new Float32Array(this.cellCount * 4);
     this._prevMacroSnap = new Float32Array(this.cellCount * 4);
     this._hasPrevMacro = false;
+    this._hostMask = voxelResult.mask ? new Uint8Array(voxelResult.mask) : new Uint8Array(this.cellCount);
+    this._lastFluidRhoInf = 1.0;
 
+    const model = config.turbulenceModel || 'cumulant_wale_wmles';
     this.scaling = computePhysicalScaling({
       uPhysical: config.uPhysical,
       rhoPhysical: config.rhoPhysical,
@@ -369,7 +394,9 @@ export class WebGPULBMSolver {
       charLengthPhys: voxelResult.charLengthPhys,
       dx: voxelResult.dx,
       uLattice: config.inletSpeed || 0.08,
-      manualTau: config.manualTau || null
+      manualTau: config.manualTau || null,
+      gridNx: this.res[0],
+      useWale: model !== 'cumulant_laminar'
     });
 
     const uVec = this._getInletVelocityVec();
@@ -628,7 +655,7 @@ export class WebGPULBMSolver {
     dU32[2] = this.res[2];
     dU32[3] = this.cellCount;
     dF32[4] = this.scaling.qLat;
-    dF32[5] = 1.0;
+    dF32[5] = this._lastFluidRhoInf;
     dF32[6] = this.scaling.uLattice;
     this.device.queue.writeBuffer(this.coarse.buffers.derivedUniformBuf, 0, this._derivedBufScratch);
 
@@ -738,22 +765,50 @@ export class WebGPULBMSolver {
         yPlusValues[i] = yp;
       }
 
-      // Compute multi-equation residuals (continuity + ux/uy/uz) & mass drift in-place
+      // Compute fluid-only multi-equation residuals, mass drift, and true undisturbed freestream rhoInf!
+      // (Using undisturbed test-section ceiling/sidewall freestream fluid cells eliminates both global
+      // mass-drift offset and streamwise outlet-sponge backpressure from Cp!)
       let resRho = 0, resUx = 0, resUy = 0, resUz = 0, maxVel = 0, totalMass = 0, fluidCells = 0;
+      let refRhoSum = 0, refRhoCount = 0;
       if (macro) {
         const prev = this._hasPrevMacro ? this._prevMacroSnap : null;
-        for (let i = 0; i < this.cellCount; i++) {
-          const k = i * 4;
-          const ux = macro[k], uy = macro[k + 1], uz = macro[k + 2], rho = macro[k + 3];
-          totalMass += rho;
-          fluidCells++;
-          const spd = Math.hypot(ux, uy, uz);
-          if (spd > maxVel) maxVel = spd;
-          if (prev) {
-            resUx += Math.abs(ux - prev[k]);
-            resUy += Math.abs(uy - prev[k + 1]);
-            resUz += Math.abs(uz - prev[k + 2]);
-            resRho += Math.abs(rho - prev[k + 3]);
+        const mask = this._hostMask;
+        const [nx, ny, nz] = this.res;
+        const sy = nx, sz = nx * ny;
+        const flowZ = (this.config?.inletDir === '+z' || this.config?.inletDir === '-z');
+        const xLo = Math.floor(nx * 0.16), xHi = Math.floor(nx * 0.62);
+        const zLo = Math.floor(nz * 0.16), zHi = Math.floor(nz * 0.62);
+        const rimY = Math.max(2, ny - 5);
+        const rimZ = 3, rimZHi = Math.max(3, nz - 4);
+        const rimX = 3, rimXHi = Math.max(3, nx - 4);
+
+        for (let z = 0; z < nz; z++) {
+          for (let y = 0; y < ny; y++) {
+            const rowOff = y * sy + z * sz;
+            for (let x = 0; x < nx; x++) {
+              const i = rowOff + x;
+              if (mask && mask[i] > 0) continue;
+              const k = i * 4;
+              const ux = macro[k], uy = macro[k + 1], uz = macro[k + 2], rho = macro[k + 3];
+              totalMass += rho;
+              fluidCells++;
+              const inTestSection = flowZ ? (z >= zLo && z <= zHi) : (x >= xLo && x <= xHi);
+              const onOuterRim = flowZ
+                ? (y >= rimY || x <= rimX || x >= rimXHi)
+                : (y >= rimY || z <= rimZ || z >= rimZHi);
+              if (inTestSection && onOuterRim) {
+                refRhoSum += rho;
+                refRhoCount++;
+              }
+              const spd = Math.hypot(ux, uy, uz);
+              if (spd > maxVel) maxVel = spd;
+              if (prev) {
+                resUx += Math.abs(ux - prev[k]);
+                resUy += Math.abs(uy - prev[k + 1]);
+                resUz += Math.abs(uz - prev[k + 2]);
+                resRho += Math.abs(rho - prev[k + 3]);
+              }
+            }
           }
         }
         const invN = 1 / Math.max(1, fluidCells);
@@ -761,6 +816,21 @@ export class WebGPULBMSolver {
         resUx *= invN;
         resUy *= invN;
         resUz *= invN;
+        const meanFluidRho = fluidCells > 0 ? totalMass * invN : 1.0;
+        const measuredRhoInf = refRhoCount >= 16 ? (refRhoSum / refRhoCount) : meanFluidRho;
+        this._lastFluidRhoInf = Math.max(0.88, Math.min(1.12, measuredRhoInf));
+
+        // Ensure Cp in the current snapshot is already calibrated to measuredRhoInf (zero 1-frame lag!)
+        if (derived && this.scaling) {
+          const invQ3 = 1.0 / (3.0 * Math.max(1e-6, this.scaling.qLat));
+          for (let i = 0; i < this.cellCount; i++) {
+            if (mask && mask[i] > 0) continue;
+            const k = i * 4;
+            const cpVal = (macro[k + 3] - this._lastFluidRhoInf) * invQ3;
+            derived[k + 2] = cpVal < -6.0 ? -6.0 : (cpVal > 2.5 ? 2.5 : cpVal);
+          }
+        }
+
         this._prevMacroSnap.set(macro);
         this._hasPrevMacro = true;
       }

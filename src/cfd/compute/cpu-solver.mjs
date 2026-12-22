@@ -16,7 +16,8 @@ import {
   CZ,
   OPP27,
   solveSpaldingWall,
-  computePhysicalScaling
+  computePhysicalScaling,
+  getNuSgsFloor
 } from './constants.mjs';
 
 function feq27(q, rho, ux, uy, uz) {
@@ -160,6 +161,7 @@ export class CPULBMSolverV3 {
     this.macroPrev = null;
     this.derived = null;
     this.boundary = null;
+    this.cellToBoundary = null;
     this.amr = null;
     this.lastMlups = 0;
     this.isInitialized = false;
@@ -174,6 +176,7 @@ export class CPULBMSolverV3 {
     this.cellCount = N;
     this.stepCount = 0;
 
+    const model = config.turbulenceModel || 'cumulant_wale_wmles';
     this.scaling = computePhysicalScaling({
       uPhysical: config.uPhysical,
       rhoPhysical: config.rhoPhysical,
@@ -181,7 +184,9 @@ export class CPULBMSolverV3 {
       charLengthPhys: voxelResult.charLengthPhys,
       dx: voxelResult.dx,
       uLattice: config.inletSpeed || 0.08,
-      manualTau: config.manualTau || null
+      manualTau: config.manualTau || null,
+      gridNx: nx,
+      useWale: model !== 'cumulant_laminar'
     });
 
     this.f = new Float32Array(Q27 * N);
@@ -191,6 +196,14 @@ export class CPULBMSolverV3 {
     this.macroPrev = new Float32Array(N * 4);
     this.derived = new Float32Array(N * 4);
     this.boundary = voxelResult.boundary || { count: 0 };
+    this.cellToBoundary = new Int32Array(N);
+    this.cellToBoundary.fill(-1);
+    if (this.boundary.count > 0 && this.boundary.cellIdx) {
+      for (let i = 0; i < this.boundary.count; i++) {
+        const ci = this.boundary.cellIdx[i];
+        if (ci < N) this.cellToBoundary[ci] = i;
+      }
+    }
 
     // Initialize fluid directly at freestream equilibrium (u = uInlet, rho = 1.0) — standard FluidX3D/Pacefish
     // external-aero initialization eliminating piston-ramp acoustic shockwaves (delta_rho = delta_u / c_s)!
@@ -470,9 +483,16 @@ export class CPULBMSolverV3 {
     const gVz = movingGround ? uVec[2] * ramp : 0;
     const uMagRamp = Math.max(0.02, Math.hypot(uVec[0], uVec[1], uVec[2]) * ramp);
 
-    // Pass 1 Pull Streaming: exact conservative half-way + Bouzidi-weighted wall reflection
-    // (Mass is 100% conserved per fluid link — zero post-collision overwrite of outgoing fOut!)
-    const nuSgsFloor = this.res[0] <= 64 ? 0.0022 : (this.res[0] <= 96 ? 0.0010 : 0.0003);
+    // Pass 1 Pull Streaming: two-way pre-collision Bouzidi curved-wall IBB + Spalding WMLES feedback
+    const nuSgsFloor = getNuSgsFloor(this.res[0]);
+    const c2b = this.cellToBoundary;
+    const bnData = this.boundary;
+
+    const popcnt32 = (v) => {
+      v = v - ((v >>> 1) & 0x55555555);
+      v = (v & 0x33333333) + ((v >>> 2) & 0x33333333);
+      return (((v + (v >>> 4)) & 0x0f0f0f0f) * 0x01010101) >>> 24;
+    };
 
     for (let z = 0; z < nz; z++) {
       for (let y = 0; y < ny; y++) {
@@ -484,7 +504,11 @@ export class CPULBMSolverV3 {
             continue;
           }
 
-          // Pull streaming
+          const bIdx = c2b ? c2b[idx] : -1;
+          const bLinkMask = bIdx >= 0 ? bnData.solidLinkMask[bIdx] : 0;
+          const bQOffset = bIdx >= 0 ? bnData.qOffset[bIdx] : 0;
+
+          // Pull streaming with pre-collision 2nd-order Bouzidi curved-wall bounce-back
           let rho = 0, jx = 0, jy = 0, jz = 0;
           for (let q = 0; q < Q27; q++) {
             const cx = CX[q], cy = CY[q], cz = CZ[q];
@@ -492,7 +516,33 @@ export class CPULBMSolverV3 {
             let val;
             if (sx >= 0 && sx < nx && syi >= 0 && syi < ny && szi >= 0 && szi < nz) {
               const srcIdx = sx + syi * sy + szi * sz;
-              val = mask[srcIdx] > 0 ? fIn[OPP27[q] * N + idx] : fIn[q * N + srcIdx];
+              if (mask[srcIdx] > 0) {
+                const opp = OPP27[q];
+                const fOppSelf = fIn[opp * N + idx];
+                if (bIdx >= 0 && (bLinkMask & (1 << opp)) !== 0) {
+                  const qIdx = bQOffset + popcnt32(bLinkMask & ((1 << opp) - 1));
+                  const qFrac = Math.max(0.12, Math.min(0.98, bnData.qValues[qIdx]));
+                  if (qFrac < 0.5) {
+                    const fx = x + cx, fy = y + cy, fz = z + cz;
+                    if (fx >= 0 && fx < nx && fy >= 0 && fy < ny && fz >= 0 && fz < nz) {
+                      const fwdIdx = fx + fy * sy + fz * sz;
+                      val = mask[fwdIdx] === 0
+                        ? (2.0 * qFrac * fOppSelf + (1.0 - 2.0 * qFrac) * fIn[opp * N + fwdIdx])
+                        : fOppSelf;
+                    } else {
+                      val = fOppSelf;
+                    }
+                  } else {
+                    const inv2q = 1.0 / (2.0 * qFrac);
+                    val = inv2q * fOppSelf + (1.0 - inv2q) * fIn[q * N + idx];
+                  }
+                  if (val < 0) val = 0;
+                } else {
+                  val = fOppSelf;
+                }
+              } else {
+                val = fIn[q * N + srcIdx];
+              }
             } else if (syi < 0 && movingGround) {
               const cu = cx * gVx + cz * gVz;
               val = fIn[OPP27[q] * N + idx] + 6.0 * W27[q] * cu;
@@ -581,12 +631,26 @@ export class CPULBMSolverV3 {
             const distExit = inletFace === 0 ? (nx - 1 - x) : (inletFace === 1 ? x : (inletFace === 2 ? (nz - 1 - z) : z));
             if (distExit < spongeLen) {
               const t = 1.0 - distExit / spongeLen;
-              nuSponge = 0.14 * t * t;
+              nuSponge = 0.06 * t * t;
             }
           }
 
-          let nuEff = Math.max(nu0, useWale ? nuSgsFloor : nu0) + nuSponge;
+          const nuBase = useWale ? Math.max(nu0, nuSgsFloor) : nu0;
+          let nuEff = nuBase + nuSponge;
           if (useWale) nuEff += this._computeWaleNu(x, y, z);
+          if (bIdx >= 0 && useWmles) {
+            const nxW = bnData.normals[bIdx * 3];
+            const nyW = bnData.normals[bIdx * 3 + 1];
+            const nzW = bnData.normals[bIdx * 3 + 2];
+            const yDistW = Math.max(0.35, bnData.wallDist[bIdx]);
+            const uDot = ux * nxW + uy * nyW + uz * nzW;
+            const uTanW = Math.hypot(ux - uDot * nxW, uy - uDot * nyW, uz - uDot * nzW);
+            if (uTanW > 1e-6) {
+              const w = solveSpaldingWall(uTanW, yDistW, nu0, rho);
+              const nuEffWall = (w.tauWall / Math.max(0.5, rho)) / Math.max(1e-5, uTanW / yDistW);
+              nuEff += Math.max(0, Math.min(0.08, nuEffWall - nuBase));
+            }
+          }
           const tauEff = Math.max(0.50003, Math.min(2.0, 3.0 * nuEff + 0.5));
           const w1 = 1.0 / tauEff;
 
@@ -741,10 +805,37 @@ export class CPULBMSolverV3 {
     const uInf = Math.max(1e-5, this.scaling.uLattice);
 
     let resRho = 0, resUx = 0, resUy = 0, resUz = 0, maxVel = 0, totalMass = 0, fluidCells = 0;
+    let refRhoSum = 0, refRhoCount = 0;
+    const flowZ = (this.config?.inletDir === '+z' || this.config?.inletDir === '-z');
+    const xLo = Math.floor(nx * 0.16), xHi = Math.floor(nx * 0.62);
+    const zLo = Math.floor(nz * 0.16), zHi = Math.floor(nz * 0.62);
+    const rimY = Math.max(2, ny - 5);
+    const rimZ = 3, rimZHi = Math.max(3, nz - 4);
+    const rimX = 3, rimXHi = Math.max(3, nx - 4);
 
-    // Pass 1 Pull Streaming: exact conservative half-way + Bouzidi-weighted wall reflection
-    // (Mass is 100% conserved per fluid link — zero post-collision overwrite of outgoing fOut!)
-    const nuSgsFloor = this.res[0] <= 64 ? 0.0022 : (this.res[0] <= 96 ? 0.0010 : 0.0003);
+    // Pre-pass: compute true undisturbed test-section freestream rhoInf for accurate Cp calibration
+    for (let z = 0; z < nz; z++) {
+      for (let y = 0; y < ny; y++) {
+        const rowOff = y * sy + z * sz;
+        for (let x = 0; x < nx; x++) {
+          const i = rowOff + x;
+          if (mask[i] > 0) continue;
+          const rho = m[i * 4 + 3];
+          totalMass += rho;
+          fluidCells++;
+          const inTestSection = flowZ ? (z >= zLo && z <= zHi) : (x >= xLo && x <= xHi);
+          const onOuterRim = flowZ
+            ? (y >= rimY || x <= rimX || x >= rimXHi)
+            : (y >= rimY || z <= rimZ || z >= rimZHi);
+          if (inTestSection && onOuterRim) {
+            refRhoSum += rho;
+            refRhoCount++;
+          }
+        }
+      }
+    }
+    const meanFluidRho = fluidCells > 0 ? totalMass / fluidCells : 1.0;
+    const rhoInf = Math.max(0.88, Math.min(1.12, refRhoCount >= 16 ? (refRhoSum / refRhoCount) : meanFluidRho));
 
     for (let z = 0; z < nz; z++) {
       const zm = z > 0 ? z - 1 : z;
@@ -762,8 +853,6 @@ export class CPULBMSolverV3 {
             continue;
           }
           const ux = m[k], uy = m[k + 1], uz = m[k + 2], rho = m[k + 3];
-          totalMass += rho;
-          fluidCells++;
           const spd = Math.hypot(ux, uy, uz);
           if (spd > maxVel) maxVel = spd;
           resUx += Math.abs(ux - prev[k]);
@@ -806,7 +895,7 @@ export class CPULBMSolverV3 {
           const omegaNorm2 = 0.5 * (wx * wx + wy * wy + wz * wz);
           const qCrit = 0.5 * (omegaNorm2 - sNorm2);
 
-          const pGauge = (rho - 1.0) / 3.0;
+          const pGauge = (rho - rhoInf) / 3.0;
           const cp = Math.max(-6.0, Math.min(2.5, pGauge / qLat));
 
           out[k] = omegaMag;

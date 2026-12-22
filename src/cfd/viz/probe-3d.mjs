@@ -71,7 +71,7 @@ export class CursorProbe3D {
     const uyMs = s.uy * vScale;
     const uzMs = s.uz * vScale;
     const speedMs = Math.hypot(uxMs, uyMs, uzMs);
-    const deltaPa = ((s.rho - 1.0) / 3.0) * pScale;
+    const deltaPa = s.cp * scaling.dynamicPressure;
 
     this.reticle.position.copy(hit.point);
     const rScale = Math.max(0.5, Math.min(2.2, Math.min(...voxel.domainSize) * 0.25));

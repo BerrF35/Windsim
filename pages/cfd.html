@@ -302,7 +302,17 @@
             </div>
 
             <div class="cfd-ctl">
-              <label class="cfd-ctl-lbl" for="s-surface-cmap">Surface Cp Colormap</label>
+              <label class="cfd-ctl-lbl" for="s-surface-field">Surface Field Variable</label>
+              <select class="cfd-select" id="s-surface-field">
+                <option value="0" selected>Pressure Coefficient Cp</option>
+                <option value="1">Velocity Ratio |u| / U∞</option>
+                <option value="2">Vorticity Magnitude |ω|</option>
+                <option value="3">Near-Wall Shear τw</option>
+              </select>
+            </div>
+
+            <div class="cfd-ctl">
+              <label class="cfd-ctl-lbl" for="s-surface-cmap">Surface Field Colormap</label>
               <select class="cfd-select" id="s-surface-cmap"></select>
             </div>
 
@@ -332,6 +342,14 @@
             </div>
 
             <div class="cfd-ctl">
+              <div class="cfd-ctl-row">
+                <label class="cfd-ctl-lbl" for="s-slice-opacity">Slice Opacity</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-slice-opacity">88%</span>
+              </div>
+              <input type="range" class="cfd-range" id="s-slice-opacity" min="0.25" max="1" step="0.02" value="0.88" />
+            </div>
+
+            <div class="cfd-ctl">
               <label class="cfd-ctl-lbl" for="s-vortex-mode">3D Isosurface Criterion</label>
               <select class="cfd-select" id="s-vortex-mode">
                 <option value="q_criterion" selected>Q-Criterion Vortex Cores</option>
@@ -355,7 +373,16 @@
                 <option value="centerline">Centerline Smoke Rake</option>
                 <option value="wake_ring">Wake Vortex Ring</option>
                 <option value="inlet_grid">Full Inlet Grid</option>
+                <option value="custom_point">3D Point Cluster</option>
               </select>
+            </div>
+
+            <div class="cfd-ctl">
+              <div class="cfd-ctl-row">
+                <label class="cfd-ctl-lbl" for="s-stream-count">Streamline Count</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-stream-count">96</span>
+              </div>
+              <input type="range" class="cfd-range" id="s-stream-count" min="24" max="180" step="6" value="96" />
             </div>
 
             <div class="cfd-ctl">
@@ -430,6 +457,127 @@
           </div>
         </div>
 
+        <!-- Contextual On-Viewport Inspector Dock (Slice Planes, 3D Streamline Rake, Vortex, Surface) -->
+        <div class="cfd-vp-overlay cfd-inspector-wrap" id="cfd-inspector-wrap">
+          <button type="button" class="cfd-inspector-launcher" id="btn-inspector-toggle" aria-expanded="false" aria-controls="cfd-inspector-dock">
+            Slice &amp; Rake Controls
+          </button>
+
+          <div class="cfd-inspector-dock" id="cfd-inspector-dock" role="region" aria-label="Interactive flow plane and streamline controls" style="display:none;">
+            <div class="cfd-insp-header">
+              <div class="cfd-insp-tabs" role="tablist" aria-label="Inspector panels">
+                <button type="button" class="cfd-insp-tab is-active" data-insp-tab="slice" role="tab" aria-selected="true">Cut Slice</button>
+                <button type="button" class="cfd-insp-tab" data-insp-tab="rake" role="tab" aria-selected="false">Streamline Rake</button>
+                <button type="button" class="cfd-insp-tab" data-insp-tab="vortex" role="tab" aria-selected="false">Vortex</button>
+                <button type="button" class="cfd-insp-tab" data-insp-tab="surface" role="tab" aria-selected="false">Surface</button>
+              </div>
+              <button type="button" class="cfd-insp-close" id="btn-inspector-close" aria-label="Collapse inspector">&times;</button>
+            </div>
+
+            <!-- SLICE PANEL -->
+            <div class="cfd-insp-panel is-active" data-insp-panel="slice">
+              <div class="cfd-insp-group">
+                <span class="cfd-insp-lbl">Plane</span>
+                <div class="cfd-insp-seg" role="group" aria-label="Cut plane orientation">
+                  <button type="button" class="cfd-insp-seg-btn" data-axis="x">X</button>
+                  <button type="button" class="cfd-insp-seg-btn" data-axis="y">Y</button>
+                  <button type="button" class="cfd-insp-seg-btn is-active" data-axis="z">Z</button>
+                </div>
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp">
+                <label class="cfd-insp-lbl" for="i-slice-pos">Pos <span class="cfd-insp-val tabular-nums" id="iv-slice-pos">Z = 0.00 m</span></label>
+                <input type="range" class="cfd-insp-range" id="i-slice-pos" min="-0.95" max="0.95" step="0.01" value="0" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-sm">
+                <label class="cfd-insp-lbl" for="i-slice-tilt">Tilt <span class="cfd-insp-val tabular-nums" id="iv-slice-tilt">0°</span></label>
+                <input type="range" class="cfd-insp-range" id="i-slice-tilt" min="-45" max="45" step="1" value="0" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-sm">
+                <label class="cfd-insp-lbl" for="i-slice-opacity">Alpha <span class="cfd-insp-val tabular-nums" id="iv-slice-opacity">88%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-slice-opacity" min="0.25" max="1" step="0.02" value="0.88" />
+              </div>
+              <div class="cfd-insp-group">
+                <label class="sr-only" for="i-slice-field">Slice Field</label>
+                <select class="cfd-insp-select" id="i-slice-field">
+                  <option value="0" selected>|u| / U∞</option>
+                  <option value="1">Cp</option>
+                  <option value="2">|ω| Vorticity</option>
+                  <option value="3">Q-Criterion</option>
+                  <option value="4">Ux Stream</option>
+                </select>
+              </div>
+              <button type="button" class="cfd-insp-action" id="btn-slice-drag" aria-pressed="false" title="Click and drag the cut plane directly in 3D (or hold Alt+Drag anytime)">Drag 3D</button>
+              <button type="button" class="cfd-insp-action" id="btn-slice-center" title="Recenter cut plane to 0">0</button>
+            </div>
+
+            <!-- STREAMLINE RAKE PANEL -->
+            <div class="cfd-insp-panel" data-insp-panel="rake">
+              <div class="cfd-insp-group">
+                <label class="sr-only" for="i-rake-mode">Rake Style</label>
+                <select class="cfd-insp-select" id="i-rake-mode">
+                  <option value="body_rake" selected>Body Wrap</option>
+                  <option value="centerline">Centerline</option>
+                  <option value="wake_ring">Wake Vortices</option>
+                  <option value="inlet_grid">Inlet Grid</option>
+                  <option value="custom_point">3D Point Cluster</option>
+                </select>
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-xs">
+                <label class="cfd-insp-lbl" for="i-rake-x">X <span class="cfd-insp-val tabular-nums" id="iv-rake-x">0%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-rake-x" min="-0.85" max="0.85" step="0.02" value="0" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-xs">
+                <label class="cfd-insp-lbl" for="i-rake-y">Y <span class="cfd-insp-val tabular-nums" id="iv-rake-y">0%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-rake-y" min="-0.85" max="0.85" step="0.02" value="0" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-xs">
+                <label class="cfd-insp-lbl" for="i-rake-z">Z <span class="cfd-insp-val tabular-nums" id="iv-rake-z">0%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-rake-z" min="-0.85" max="0.85" step="0.02" value="0" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-xs">
+                <label class="cfd-insp-lbl" for="i-rake-spread">Spread <span class="cfd-insp-val tabular-nums" id="iv-rake-spread">1.0×</span></label>
+                <input type="range" class="cfd-insp-range" id="i-rake-spread" min="0.25" max="1.6" step="0.05" value="1" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-xs">
+                <label class="cfd-insp-lbl" for="i-rake-count">Lines <span class="cfd-insp-val tabular-nums" id="iv-rake-count">96</span></label>
+                <input type="range" class="cfd-insp-range" id="i-rake-count" min="24" max="180" step="6" value="96" />
+              </div>
+              <button type="button" class="cfd-insp-action" id="btn-rake-pick" aria-pressed="false" title="Click anywhere on the cut slice or CAD model to drop the streamline cluster there">Pick 3D</button>
+              <button type="button" class="cfd-insp-action" id="btn-rake-reset" title="Reset rake to default position">Reset</button>
+            </div>
+
+            <!-- VORTEX ISOSURFACE PANEL -->
+            <div class="cfd-insp-panel" data-insp-panel="vortex">
+              <div class="cfd-insp-group">
+                <label class="cfd-insp-lbl" for="i-vortex-mode">Criterion</label>
+                <select class="cfd-insp-select" id="i-vortex-mode">
+                  <option value="q_criterion" selected>Q-Criterion Cores</option>
+                  <option value="vorticity">Vorticity |ω|</option>
+                  <option value="recirculation">Recirculation (u &lt; 0)</option>
+                </select>
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp">
+                <label class="cfd-insp-lbl" for="i-vortex-thresh">Threshold <span class="cfd-insp-val tabular-nums" id="iv-vortex-thresh">18%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-vortex-thresh" min="0.03" max="0.65" step="0.01" value="0.18" />
+              </div>
+            </div>
+
+            <!-- SURFACE FIELD PANEL -->
+            <div class="cfd-insp-panel" data-insp-panel="surface">
+              <div class="cfd-insp-group">
+                <label class="cfd-insp-lbl" for="i-surface-field">Surface Field</label>
+                <select class="cfd-insp-select" id="i-surface-field">
+                  <option value="0" selected>Pressure Coeff Cp</option>
+                  <option value="1">Velocity |u| / U∞</option>
+                  <option value="2">Vorticity |ω|</option>
+                  <option value="3">Wall Shear τw</option>
+                </select>
+              </div>
+              <button type="button" class="cfd-insp-action" id="btn-insp-isolines" aria-pressed="true">Isolines</button>
+            </div>
+          </div>
+        </div>
+
         <!-- Composable Multi-Layer Scene Toolbar (clean single-row Ansys control dock) -->
         <div class="cfd-vp-overlay cfd-viz-bar" role="toolbar" aria-label="Composable flow visualization layers">
           <button type="button" class="cfd-viz-btn is-active" data-layer="surfaceField" aria-pressed="true">Surface Cp</button>
@@ -446,6 +594,7 @@
 
         <div class="cfd-vp-overlay cfd-cam-bar" role="toolbar" aria-label="Camera presets">
           <button type="button" class="cfd-cam-btn" data-cfd-view="iso">Iso</button>
+          <button type="button" class="cfd-cam-btn" data-cfd-view="wake">Wake</button>
           <button type="button" class="cfd-cam-btn" data-cfd-view="xy">Side</button>
           <button type="button" class="cfd-cam-btn" data-cfd-view="xz">Top</button>
           <button type="button" class="cfd-cam-btn" data-cfd-view="yz">Front</button>
@@ -569,7 +718,11 @@
         <div class="cfd-result-meta" style="padding: 8px 0;">
           Backend: <span id="r-tier">—</span><br />
           Kernel: <span id="r-kernel">—</span><br />
-          Tip: Hover geometry/slice for 3D flow probe; Shift+Click to pin Pitot monitor.
+          Tip: Hover geometry/slice for 3D flow probe; Shift+Click to pin Pitot monitor; Alt+Drag slice to move plane.
+          <div style="margin-top:6px; display:flex; align-items:center; justify-content:space-between; gap:6px;">
+            <span>Pinned Pitots: <strong id="r-pin-count">0</strong></span>
+            <button type="button" id="btn-clear-pins" class="cfd-mini-btn">Clear Pins</button>
+          </div>
         </div>
       </details>
 
