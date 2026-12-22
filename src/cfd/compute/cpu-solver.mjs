@@ -191,9 +191,14 @@ export class CPULBMSolverV3 {
       uPhysical: config.uPhysical,
       rhoPhysical: config.rhoPhysical,
       nuPhysical: config.nuPhysical,
+      cSound: config.cSound,
+      tempC: config.tempC,
+      roughnessM: config.roughnessM,
+      turbIntensity: config.turbIntensity,
       charLengthPhys: voxelResult.charLengthPhys,
       dx: voxelResult.dx,
-      uLattice: config.inletSpeed || 0.08,
+      uLattice: config.inletSpeed,
+      coupleMach: config.coupleMach !== false,
       manualTau: config.manualTau || null,
       gridNx: nx,
       useWale: model !== 'cumulant_laminar'
@@ -365,7 +370,8 @@ export class CPULBMSolverV3 {
     if (Sd2 <= 1e-18) return 0;
 
     const denom = Math.pow(Math.max(S2, 1e-20), 2.5) + Math.pow(Sd2, 1.25);
-    const cw = 0.325;
+    const cw = this.scaling ? this.scaling.cwEff : 0.325;
+    if (cw <= 1e-4) return 0;
     const nuSgs = (cw * cw * Math.pow(Sd2, 1.5)) / Math.max(denom, 1e-14);
     return nuSgs > 0.25 ? 0.25 : nuSgs;
   }
@@ -488,15 +494,19 @@ export class CPULBMSolverV3 {
     const useRrBgk = model === 'rr_bgk_wale';
     const movingGround = !!this.config.movingGround;
     const abl = !!this.config.ablProfile;
-    const turbIntensity = Math.max(0, Math.min(0.08, this.config.turbIntensity ?? 0));
+    const stationaryFloor = !movingGround && !!(this.config.groundMounted || abl);
+    const gammaTurb = this.scaling ? this.scaling.gammaTurb : 1.0;
+    const turbIntensity = Math.max(0, Math.min(0.08, (this.config.turbIntensity ?? 0) * gammaTurb));
     const w3Cumulant = Math.max(0.85, Math.min(1.0, this.config.w3Cumulant ?? 1.0));
     const nu0 = this.scaling.nuLattice;
+    const nuMol = this.scaling.nuMolecular || nu0;
+    const ksLat = this.scaling.roughnessKsLat || 0.0;
     const gVx = movingGround ? uVec[0] * ramp : 0;
     const gVz = movingGround ? uVec[2] * ramp : 0;
-    const uMagRamp = Math.max(0.02, Math.hypot(uVec[0], uVec[1], uVec[2]) * ramp);
+    const uMagRamp = Math.max(0.015, Math.hypot(uVec[0], uVec[1], uVec[2]) * ramp);
 
-    // Pass 1 Pull Streaming: two-way pre-collision Bouzidi curved-wall IBB + Spalding WMLES feedback
-    const nuSgsFloor = getNuSgsFloor(this.res[0]);
+    // Pass 1 Pull Streaming: two-way pre-collision Bouzidi curved-wall IBB + Rough Spalding WMLES feedback
+    const nuSgsFloor = getNuSgsFloor(this.res[0], uMagRamp, gammaTurb);
     const c2b = this.cellToBoundary;
     const bnData = this.boundary;
 
@@ -560,6 +570,8 @@ export class CPULBMSolverV3 {
               const inContactPinch = (y + 1 < ny) && (mask[idx + sy] > 0);
               const cu = inContactPinch ? 0 : (cx * gVx + cz * gVz);
               val = Math.max(0, fIn[OPP27[q] * N + idx] + 6.0 * W27[q] * cu);
+            } else if (syi < 0 && !outX && !outZ && stationaryFloor) {
+              val = fIn[OPP27[q] * N + idx];
             } else {
               const tx = outX ? x : sx;
               const ty = outY ? y : syi;
@@ -700,15 +712,16 @@ export class CPULBMSolverV3 {
             const uDot = ux * nxW + uy * nyW + uz * nzW;
             const uTanW = Math.hypot(ux - uDot * nxW, uy - uDot * nyW, uz - uDot * nzW);
             if (uTanW > 1e-6) {
-              const w = solveSpaldingWall(uTanW, yDistW, nu0, rho);
+              const w = solveSpaldingWall(uTanW, yDistW, nuMol, rho, ksLat);
               const nuEffWall = (w.tauWall / Math.max(0.5, rho)) / Math.max(1e-5, uTanW / yDistW);
               nuEff += Math.max(0, Math.min(0.08, nuEffWall - nuBase));
             }
           }
           const uMagLoc = Math.hypot(ux, uy, uz);
-          if (uMagLoc > 0.14) {
-            const shockT = Math.min(1.0, (uMagLoc - 0.14) / 0.06);
-            nuEff += 0.28 * shockT * shockT;
+          const damperStart = Math.max(0.145, uMagRamp * 1.85);
+          if (uMagLoc > damperStart) {
+            const shockT = Math.min(1.0, (uMagLoc - damperStart) / 0.065);
+            nuEff += 0.30 * shockT * shockT;
           }
           const tauEff = Math.max(0.50003, Math.min(2.0, 3.0 * nuEff + 0.5));
           const w1 = 1.0 / tauEff;
@@ -773,13 +786,13 @@ export class CPULBMSolverV3 {
 
       let tauWall = 0, yPlus = 0;
       if (useWmles && uTan > 1e-7) {
-        const w = solveSpaldingWall(uTan, yDist, nu0, rho);
+        const w = solveSpaldingWall(uTan, yDist, nuMol, rho, ksLat);
         tauWall = w.tauWall;
         yPlus = w.yPlus;
       } else {
-        tauWall = rho * nu0 * (uTan / yDist);
+        tauWall = rho * nuMol * (uTan / yDist);
         const uTau = Math.sqrt(Math.max(0, tauWall / Math.max(rho, 1e-5)));
-        yPlus = (yDist * uTau) / Math.max(1e-6, nu0);
+        yPlus = (yDist * uTau) / Math.max(1e-9, nuMol);
       }
       tauWSum += tauWall;
       yPlusSum += yPlus;

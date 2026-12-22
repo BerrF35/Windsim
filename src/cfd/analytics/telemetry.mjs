@@ -305,23 +305,28 @@ export class CAETelemetryTracker {
     const vMapped = this._mapVectorToFlowAxes(snapshot.forces.viscous, inletDir);
     const mRaw = snapshot.forces.moment;
 
-    // Cross-blend pressure + viscous coefficients (cleanly decomposed!)
-    const cdPressure = pMapped.drag / qAreaLat;
+    // Cross-blend pressure + viscous coefficients with Prandtl-Glauert subsonic compressibility when Ma_phys > Ma_lat
+    const pgFactor = scaling.compressibilityFactor || 1.0;
+    const pDrag = pMapped.drag * pgFactor;
+    const pLift = pMapped.lift * pgFactor;
+    const pSide = pMapped.side * pgFactor;
+
+    const cdPressure = pDrag / qAreaLat;
     const cdViscous = vMapped.drag / qAreaLat;
     const cd = cdPressure + cdViscous;
 
-    const clPressure = pMapped.lift / qAreaLat;
+    const clPressure = pLift / qAreaLat;
     const clViscous = vMapped.lift / qAreaLat;
     const cl = clPressure + clViscous;
 
-    const cs = (pMapped.side + vMapped.side) / qAreaLat;
+    const cs = (pSide + vMapped.side) / qAreaLat;
     const ldRatio = Math.abs(cd) > 1e-4 ? cl / cd : 0;
 
     // Moments: pitch around span axis (Z for X-flow, X for Z-flow)
     const flowZ = inletDir === '+z' || inletDir === '-z';
-    const mPitchLat = flowZ ? mRaw[0] : mRaw[2];
-    const mRollLat = flowZ ? mRaw[2] : mRaw[0];
-    const mYawLat = mRaw[1];
+    const mPitchLat = (flowZ ? mRaw[0] : mRaw[2]) * pgFactor;
+    const mRollLat = (flowZ ? mRaw[2] : mRaw[0]) * pgFactor;
+    const mYawLat = mRaw[1] * pgFactor;
 
     const cmPitch = mPitchLat / qAreaCharLat;
     const cmRoll = mRollLat / qAreaCharLat;
@@ -330,11 +335,11 @@ export class CAETelemetryTracker {
     // Physical loads in Newtons & N·m (ALWAYS calibrated & live with Cumulant + WMLES!)
     const fScale = scaling.forceScale;
     const mScale = scaling.momentScale;
-    const dragN = (pMapped.drag + vMapped.drag) * fScale;
-    const dragPressureN = pMapped.drag * fScale;
+    const dragN = (pDrag + vMapped.drag) * fScale;
+    const dragPressureN = pDrag * fScale;
     const dragViscousN = vMapped.drag * fScale;
-    const liftN = (pMapped.lift + vMapped.lift) * fScale;
-    const sideN = (pMapped.side + vMapped.side) * fScale;
+    const liftN = (pLift + vMapped.lift) * fScale;
+    const sideN = (pSide + vMapped.side) * fScale;
     const pitchNm = mPitchLat * mScale;
     const rollNm = mRollLat * mScale;
     const yawNm = mYawLat * mScale;

@@ -391,9 +391,14 @@ export class WebGPULBMSolver {
       uPhysical: config.uPhysical,
       rhoPhysical: config.rhoPhysical,
       nuPhysical: config.nuPhysical,
+      cSound: config.cSound,
+      tempC: config.tempC,
+      roughnessM: config.roughnessM,
+      turbIntensity: config.turbIntensity,
       charLengthPhys: voxelResult.charLengthPhys,
       dx: voxelResult.dx,
-      uLattice: config.inletSpeed || 0.08,
+      uLattice: config.inletSpeed,
+      coupleMach: config.coupleMach !== false,
       manualTau: config.manualTau || null,
       gridNx: this.res[0],
       useWale: model !== 'cumulant_laminar'
@@ -509,12 +514,14 @@ export class WebGPULBMSolver {
     const ramp = 1.0;
 
     const model = this.config.turbulenceModel || 'cumulant_wale_wmles';
+    const stationaryFloor = !this.config.movingGround && !!(this.config.groundMounted || this.config.ablProfile);
     let flags = 0;
     if (model !== 'cumulant_laminar') flags |= 1; // WALE on
     if (model === 'cumulant_wale_wmles') flags |= 2; // WMLES on
     if (this.config.movingGround) flags |= 4;
     if (this.config.ablProfile) flags |= 8;
     if (model === 'rr_bgk_wale') flags |= 16;
+    if (stationaryFloor) flags |= 32; // Stationary no-slip floor (y = 0)
 
     const u32 = this._uniformU32;
     const f32 = this._uniformF32;
@@ -534,8 +541,9 @@ export class WebGPULBMSolver {
     u32[10] = spongeLen;
     u32[11] = stepVal;
 
+    const gammaTurb = this.scaling ? this.scaling.gammaTurb : 1.0;
     f32[12] = ramp;
-    f32[13] = 0.325; // WALE Cw
+    f32[13] = this.scaling ? this.scaling.cwEff : 0.325; // Transition-modulated WALE Cw
     f32[14] = this.config.movingGround ? uVec[0] * ramp : 0.0;
     f32[15] = this.config.movingGround ? uVec[2] * ramp : 0.0;
 
@@ -544,10 +552,10 @@ export class WebGPULBMSolver {
     f32[18] = (this.config.refCenterLat && this.config.refCenterLat[2]) || grid.res[2] * 0.5;
     u32[19] = grid.boundaryCount;
 
-    f32[20] = Math.max(0.0, Math.min(0.08, this.config.turbIntensity ?? 0.0));
+    f32[20] = Math.max(0.0, Math.min(0.08, (this.config.turbIntensity ?? 0.0) * gammaTurb));
     f32[21] = Math.max(0.85, Math.min(1.0, this.config.w3Cumulant ?? 1.0));
-    f32[22] = 0.0;
-    f32[23] = 0.0;
+    f32[22] = this.scaling ? this.scaling.nuMolecular : nu0;
+    f32[23] = this.scaling ? this.scaling.roughnessKsLat : 0.0;
 
     this.device.queue.writeBuffer(grid.buffers.uniformBuf, 0, this._uniformBufScratch);
   }

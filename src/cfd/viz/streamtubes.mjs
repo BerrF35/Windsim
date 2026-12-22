@@ -25,6 +25,9 @@ export class StreamtubeVisualizer {
     this.tubeRadius = 0.0044;
     this.colormap = 'ansys_rainbow';
     this.animateSmoke = true; // Gentle velocity-locked strip flow in 'strips' mode (respects reduced motion!)
+    this.flowSpeedPhys = 40.0; // Physical U_inf (m/s) for realistic slow-vs-fast advection cadence
+    this._phaseAccum = 0;
+    this._lastElapsed = null;
     this.rakeX = 0.0;      // -0.85..+0.85 normalized streamwise/X offset
     this.rakeY = 0.0;      // -0.85..+0.85 normalized vertical/Y offset
     this.rakeZ = 0.0;      // -0.85..+0.85 normalized spanwise/Z offset
@@ -144,6 +147,9 @@ export class StreamtubeVisualizer {
     if (opts.animateSmoke !== undefined) {
       this.animateSmoke = !!opts.animateSmoke;
       this.smokeMat.uniforms.uAnimate.value = (this.animateSmoke && !this._prefersReducedMotion) ? 1.0 : 0.0;
+    }
+    if (opts.flowSpeedPhys !== undefined && Number.isFinite(opts.flowSpeedPhys)) {
+      this.flowSpeedPhys = Math.max(0.05, opts.flowSpeedPhys);
     }
     if (opts.rakeX !== undefined) this.rakeX = Math.max(-0.88, Math.min(0.88, opts.rakeX));
     if (opts.rakeY !== undefined) this.rakeY = Math.max(-0.88, Math.min(0.88, opts.rakeY));
@@ -609,9 +615,13 @@ export class StreamtubeVisualizer {
 
   tick(elapsed) {
     this.smokeMat.uniforms.uTime.value = elapsed;
-    // Wrap phase shift in [0, 1) so float32 stays razor-sharp even across multi-day deep solves
-    const shift = (elapsed * 0.72) % 1.0;
-    this.smokeMat.uniforms.uPhaseShift.value = shift < 0 ? shift + 1.0 : shift;
+    const dt = this._lastElapsed == null ? 0.016 : Math.max(0, Math.min(0.1, elapsed - this._lastElapsed));
+    this._lastElapsed = elapsed;
+    // Scale perceptual advection speed smoothly with physical U_inf (0.1 m/s drifts gently; 100+ m/s streaks fast!)
+    const speedScale = Math.max(0.16, Math.min(2.4, Math.pow(Math.max(0.05, this.flowSpeedPhys) / 35.0, 0.42)));
+    this._phaseAccum = (this._phaseAccum + dt * 0.72 * speedScale) % 1.0;
+    if (this._phaseAccum < 0) this._phaseAccum += 1.0;
+    this.smokeMat.uniforms.uPhaseShift.value = this._phaseAccum;
   }
 
   dispose() {

@@ -14,7 +14,7 @@
 import { THREE, OrbitControls, TransformControls } from '../render/three-bridge.mjs';
 import { createRenderPipeline } from '../render/postprocess.mjs';
 import { COLORMAP_METADATA, getColormapCssGradient } from '../shared/colormaps.mjs';
-import { FLUID_MEDIA, buildUniformGridSpec } from './compute/constants.mjs';
+import { FLUID_MEDIA, computeFluidProperties, buildUniformGridSpec } from './compute/constants.mjs';
 import { SolverBackendRouter } from './compute/backend-router.mjs';
 import {
   buildParametricNacaWing,
@@ -27,7 +27,7 @@ import {
   buildParametricCylinder,
   buildParametricCube
 } from '../cad/parametric.mjs';
-import { loadCADFile, transformMeshData } from '../cad/loaders.mjs';
+import { loadCADFile, loadGLBFromUrl, transformMeshData } from '../cad/loaders.mjs';
 import { voxelizeWithBouzidi, buildNestedAmrBox } from '../cad/bvh-voxelizer.mjs';
 import { WindTunnelStage, buildWindTunnelStudioEnv } from './viz/wind-tunnel-stage.mjs';
 import { createSpecimenPBRMaterial, createSurfaceFieldMaterial } from './viz/materials.mjs';
@@ -59,7 +59,98 @@ import { computeABDiff, publishAeroPolarToSandbox } from './analytics/sweeps.mjs
 import '../shared/utils.js';
 import '../shared/page-transition.js';
 
+const GLB_MODEL_ASSETS = {
+  bmw_gt3: { file: 'bmw_m4_gt3_evo.glb', label: '2025 BMW M4 GT3 EVO (G82)' },
+  f35: { file: 'f35_lightning_ii.glb', label: 'Lockheed Martin F-35 Lightning II' },
+  harbinger: { file: 'harbinger_cruiser.glb', label: 'D.S.S. Harbinger Battle Cruiser' },
+  monster_can: { file: 'monster_ultra_can.glb', label: 'Monster Ultra White Can' }
+};
+
+function resolveBundledModelUrl(filename) {
+  if (typeof window !== 'undefined' && window.location) {
+    const rel = window.location.pathname.includes('/pages/') ? `../assets/models/${filename}` : `./assets/models/${filename}`;
+    return new URL(rel, window.location.href).href;
+  }
+  return `/assets/models/${filename}`;
+}
+
 const PRESET_CASES = {
+  bmw_m4_gt3: {
+    label: '2025 BMW M4 GT3 EVO (G82 Race Aero)',
+    desc: 'Full 108k-triangle 2025 BMW M4 GT3 EVO race car pre-aligned nose-first into the wind on a rolling road at 50 m/s (Re ~ 1.35×10⁷).',
+    meshType: 'bmw_gt3',
+    headingDeg: 0,
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [12.5, 4.4, 5.4],
+    uPhysical: 50,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: true,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 700,
+    materialPreset: 'clearcoat',
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
+  },
+  f35_lightning: {
+    label: 'Lockheed Martin F-35 Lightning II (Stealth Fighter)',
+    desc: '83k-triangle 5th-gen F-35 Lightning II pre-aligned nose-first at 140 m/s (Ma 0.41 compressible subsonic, 4° AoA) with DSI intakes & canted twin tails.',
+    meshType: 'f35',
+    headingDeg: 0,
+    aoaDeg: 4,
+    yawDeg: 0,
+    domain: [12.5, 5.2, 6.8],
+    uPhysical: 140,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 700,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
+  },
+  harbinger_cruiser: {
+    label: 'D.S.S. Harbinger Battle Cruiser (Sci-Fi Hull)',
+    desc: '73k-triangle armored capital hull pre-aligned prow-first at 85 m/s (Ma 0.25) revealing superstructure separation and stern wake plumes.',
+    meshType: 'harbinger',
+    headingDeg: 0,
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [12.5, 5.0, 5.6],
+    uPhysical: 85,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 700,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
+  },
+  monster_can: {
+    label: 'Monster Ultra White Can (Bluff Cylinder)',
+    desc: 'Real-world aluminum beverage can mounted upright on the tunnel floor at 18 m/s generating clean Kármán vortex shedding.',
+    meshType: 'monster_can',
+    headingDeg: 0,
+    aoaDeg: 0,
+    yawDeg: 0,
+    domain: [10.0, 4.2, 4.2],
+    uPhysical: 18,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: true,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 700,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
+  },
   rocket_sls: {
     label: 'NASA Heavy Launch Rocket (Volumetric Aero)',
     desc: 'Heavy-lift launch vehicle with ogive fairing, twin flank SRBs, and swept stabilizer fins at 65 m/s (4° AoA) with volumetric vorticity clouds and aero strips.',
@@ -272,6 +363,7 @@ class WindSimCFDV3 {
       ahmedSlantDeg: 25,
       cadUnit: 'm',
       fitToTunnel: false,
+      headingDeg: 0,
       aoaDeg: 0,
       yawDeg: 0,
       rollDeg: 0,
@@ -281,6 +373,8 @@ class WindSimCFDV3 {
       domain: [10.5, 3.8, 4.4],
       inletDir: '+x',
       uPhysical: 42.0,
+      tempC: 20,
+      roughnessMm: 0.0,
       inletSpeedLat: 0.08,
       inflowYawDeg: 0,
       inflowPitchDeg: 0,
@@ -356,6 +450,7 @@ class WindSimCFDV3 {
 
     this.rawMesh = null;
     this.transformedMesh = null;
+    this._loadedGlbMeshes = new Map();
     this.voxelResult = null;
     this.amrFineData = null;
     this.solverInfo = null;
@@ -516,8 +611,8 @@ class WindSimCFDV3 {
       if (!e.value && this.specimenMesh) {
         // Sync gizmo Euler back to AoA/Yaw/Roll UI sliders
         const deg = 180 / Math.PI;
-        this.state.aoaDeg = Math.round(Math.max(-30, Math.min(30, -this.specimenMesh.rotation.z * deg)));
-        this.state.yawDeg = Math.round(Math.max(-45, Math.min(45, this.specimenMesh.rotation.y * deg)));
+        this.state.aoaDeg = Math.round(Math.max(-24, Math.min(24, -this.specimenMesh.rotation.z * deg)));
+        this.state.yawDeg = Math.round(Math.max(-90, Math.min(90, this.specimenMesh.rotation.y * deg)));
         this.specimenMesh.rotation.set(0, 0, 0);
         this.specimenMesh.position.set(0, 0, 0);
         this._syncUIFromState();
@@ -630,6 +725,12 @@ class WindSimCFDV3 {
     if (this.state.meshType === 'custom' && this.state.customRawMesh) {
       return this.state.customRawMesh;
     }
+    if (GLB_MODEL_ASSETS[this.state.meshType]) {
+      const cached = this._loadedGlbMeshes.get(this.state.meshType);
+      if (cached) return cached;
+      // Temporary fallback until async GLB finishes loading
+      return buildParametricDrivAer({ scale: 0.78 });
+    }
     if (this.state.meshType === 'airfoil') {
       return buildParametricNacaWing({
         nacaCode: this.state.nacaCode,
@@ -661,6 +762,18 @@ class WindSimCFDV3 {
     return buildParametricSphere({ radius: 0.62 });
   }
 
+  async _ensureGlbLoaded(meshType) {
+    const spec = GLB_MODEL_ASSETS[meshType];
+    if (!spec) return null;
+    if (this._loadedGlbMeshes.has(meshType)) return this._loadedGlbMeshes.get(meshType);
+    this.setStatus(`Loading ${spec.label}…`, 'busy');
+    const url = resolveBundledModelUrl(spec.file);
+    const loaded = await loadGLBFromUrl(url, spec.label);
+    this._loadedGlbMeshes.set(meshType, loaded);
+    this.log(`Loaded bundled 3D model ${spec.label} (${loaded.triangleCount.toLocaleString()} triangles)`, 'ok');
+    return loaded;
+  }
+
   _rebuildTransformedGeometry() {
     this.rawMesh = this._buildRawMeshForCurrentType();
     this.transformedMesh = transformMeshData(
@@ -668,6 +781,7 @@ class WindSimCFDV3 {
       {
         unit: this.state.meshType === 'custom' ? this.state.cadUnit : 'm',
         fitToTunnel: this.state.meshType === 'custom' ? this.state.fitToTunnel : false,
+        headingDeg: this.state.headingDeg || 0,
         aoaDeg: this.state.aoaDeg,
         yawDeg: this.state.yawDeg,
         rollDeg: this.state.rollDeg,
@@ -746,6 +860,7 @@ class WindSimCFDV3 {
     this.state.meshType = p.meshType;
     if (p.nacaCode) this.state.nacaCode = p.nacaCode;
     if (p.slantDeg != null) this.state.ahmedSlantDeg = p.slantDeg;
+    this.state.headingDeg = p.headingDeg || 0;
     this.state.aoaDeg = p.aoaDeg || 0;
     this.state.yawDeg = p.yawDeg || 0;
     this.state.rollDeg = 0;
@@ -778,6 +893,16 @@ class WindSimCFDV3 {
     this.pbrMat = createSpecimenPBRMaterial(this.state.materialPreset);
 
     if ($('preset-desc')) $('preset-desc').textContent = p.desc;
+
+    // Fetch & cache bundled .glb model if this preset uses a showcase GLB asset
+    if (GLB_MODEL_ASSETS[this.state.meshType]) {
+      try {
+        await this._ensureGlbLoaded(this.state.meshType);
+      } catch (err) {
+        this.log(`Failed to load model ${this.state.meshType}: ${err.message || err}`, 'err');
+        toast(`Model load error: ${err.message || err}`, 'err');
+      }
+    }
     this._syncUIFromState();
     this._rebuildTransformedGeometry();
     this._frameCamera('iso');
@@ -796,6 +921,10 @@ class WindSimCFDV3 {
     this.state.running = false;
     this.state.stepping = false;
     this.setStatus('Meshing BVH + Bouzidi', 'busy');
+    if (GLB_MODEL_ASSETS[this.state.meshType] && !this._loadedGlbMeshes.has(this.state.meshType)) {
+      await this._ensureGlbLoaded(this.state.meshType);
+      this._rebuildTransformedGeometry();
+    }
     if (!this.transformedMesh) this._rebuildTransformedGeometry();
 
     const gridSpec = buildUniformGridSpec(this.state.domain, this.state.gridTier);
@@ -828,7 +957,7 @@ class WindSimCFDV3 {
       this.scene.add(this.amrBoxHelper);
     }
 
-    const fluid = FLUID_MEDIA[this.state.fluidKey] || FLUID_MEDIA.air;
+    const fluid = computeFluidProperties(this.state.fluidKey, this.state.tempC);
     const bCenter = this.transformedMesh.bounds.center;
     const refCenterLat = [
       (bCenter[0] - this.voxelResult.origin[0]) / this.voxelResult.dx,
@@ -840,13 +969,17 @@ class WindSimCFDV3 {
       uPhysical: this.state.uPhysical,
       rhoPhysical: fluid.rho,
       nuPhysical: fluid.nu,
-      inletSpeed: this.state.inletSpeedLat,
+      cSound: fluid.cSound,
+      tempC: fluid.tempC,
+      roughnessM: Math.max(0, this.state.roughnessMm || 0) * 0.001,
+      coupleMach: true,
       inletDir: this.state.inletDir,
       inflowYawDeg: this.state.inflowYawDeg,
       inflowPitchDeg: this.state.inflowPitchDeg,
       turbIntensity: this.state.turbIntensityPct / 100,
       w3Cumulant: 1.0,
       movingGround: this.state.movingGround,
+      groundMounted: this.state.groundMounted,
       ablProfile: this.state.ablProfile,
       turbulenceModel: this.state.turbulenceModel,
       isStreamlined: !!this.transformedMesh.meta?.isStreamlined,
@@ -949,7 +1082,7 @@ class WindSimCFDV3 {
     this.sliceViz.setTextures(this.macroTex3D, this.derivedTex3D, this.maskTex3D);
     if (this.volumeViz) {
       this.volumeViz.setTextures(this.macroTex3D, this.derivedTex3D, this.maskTex3D);
-      this.volumeViz.updateFieldScales(macro, derived, this.voxelResult.mask, this.voxelResult.res);
+      this.volumeViz.updateFieldScales(macro, derived, this.voxelResult.mask, this.voxelResult.res, this.solverInfo?.scaling?.uLattice || 0.08);
     }
     this.surfaceFieldMat.uniforms.uMacroTex.value = this.macroTex3D;
     this.surfaceFieldMat.uniforms.uDerivedTex.value = this.derivedTex3D;
@@ -1048,7 +1181,8 @@ class WindSimCFDV3 {
       rakeSpread: this.state.rakeSpread,
       showRakeMarker: this.state.inspectorOpen && this.state.inspectorTab === 'rake',
       colormap: this.state.sliceColormap,
-      animateSmoke: L.smokeAnimate
+      animateSmoke: L.smokeAnimate,
+      flowSpeedPhys: this.state.uPhysical
     });
 
     if (this.particleViz) {
@@ -1310,9 +1444,14 @@ class WindSimCFDV3 {
     set('r-cop-shift', `${(t.copShift * 100).toFixed(1)}% c`);
 
     set('r-ref-area', `${this.voxelResult.refArea.toFixed(3)} m² (${this.voxelResult.refAreaMethod})`);
-    set('r-dyn-pres', `${sc.dynamicPressure.toFixed(1)} Pa`);
+    set('r-dyn-pres', `${sc.dynamicPressure < 10 ? sc.dynamicPressure.toFixed(2) : sc.dynamicPressure.toFixed(1)} Pa`);
     set('r-re-target', sc.reTarget.toExponential(2));
     set('r-re-actual', sc.reActual.toExponential(2));
+    const maTxt = `Ma ${(sc.machPhys || 0).toFixed(3)} · ${sc.regimeLabel || 'Subsonic'}` +
+      ((sc.compressibilityFactor || 1) > 1.005 ? ` (PG ×${sc.compressibilityFactor.toFixed(2)})` : '');
+    set('r-mach-regime', maTxt);
+    const ksTxt = (sc.roughnessM || 0) > 1e-6 ? `${(sc.roughnessM * 1000).toFixed(2)} mm` : 'Smooth';
+    set('r-fluid-props', `${sc.tempC ?? this.state.tempC}°C · ρ=${sc.rhoPhysical.toFixed(3)} kg/m³ · ks=${ksTxt}`);
     set('r-blockage', `${t.blockage.blockagePct.toFixed(2)}%${t.blockage.warning ? ' (Maskell active)' : ''}`);
     set('r-yplus', `${t.wallStats.yPlusMean.toFixed(1)} mean / ${t.wallStats.yPlusMax.toFixed(1)} max`);
     set('r-tauw', `${t.wallStats.tauWallPa.toFixed(2)} Pa`);
@@ -1832,6 +1971,11 @@ class WindSimCFDV3 {
     setVal('s-naca-code', this.state.nacaCode);
     setVal('s-ahmed-slant', this.state.ahmedSlantDeg);
     setTxt('v-ahmed-slant', `${this.state.ahmedSlantDeg}°`);
+    setVal('s-heading', this.state.headingDeg);
+    setTxt('v-heading', `${this.state.headingDeg}°`);
+    document.querySelectorAll('[data-heading-snap]').forEach((b) => {
+      b.classList.toggle('is-active', parseFloat(b.dataset.headingSnap) === this.state.headingDeg);
+    });
     setVal('s-aoa', this.state.aoaDeg);
     setTxt('v-aoa', `${this.state.aoaDeg}°`);
     setVal('s-yaw', this.state.yawDeg);
@@ -1839,7 +1983,12 @@ class WindSimCFDV3 {
     setVal('s-ride-height', this.state.rideHeightM);
     setTxt('v-ride-height', `${(this.state.rideHeightM * 1000).toFixed(0)} mm`);
     setVal('s-phys-speed', this.state.uPhysical);
-    setTxt('v-phys-speed', `${this.state.uPhysical.toFixed(1)} m/s`);
+    setVal('n-phys-speed', this.state.uPhysical);
+    setTxt('v-phys-speed', `${this.state.uPhysical < 10 ? this.state.uPhysical.toFixed(2) : this.state.uPhysical.toFixed(1)} m/s`);
+    setVal('s-temp-c', this.state.tempC);
+    setTxt('v-temp-c', `${this.state.tempC}°C`);
+    setVal('s-roughness', this.state.roughnessMm);
+    setTxt('v-roughness', this.state.roughnessMm <= 0.001 ? '0.00 mm (Smooth)' : `${this.state.roughnessMm.toFixed(2)} mm`);
     setVal('s-turb-intensity', this.state.turbIntensityPct);
     setTxt('v-turb-intensity', `${this.state.turbIntensityPct.toFixed(1)}%`);
     setVal('s-fluid', this.state.fluidKey);
@@ -1854,6 +2003,7 @@ class WindSimCFDV3 {
     setVal('s-quality', this.state.renderQuality);
 
     const chk = (id, val) => { const el = $(id); if (el) el.checked = !!val; };
+    chk('c-ground-mounted', this.state.groundMounted);
     chk('c-moving-ground', this.state.movingGround);
     chk('c-abl-profile', this.state.ablProfile);
     chk('c-amr-enable', this.state.amrEnabled);
@@ -2022,13 +2172,17 @@ class WindSimCFDV3 {
       a.click();
     });
 
-    // Presets & Built-in parametric geometry buttons
-    $('s-preset')?.addEventListener('change', (e) => {
-      this.applyPreset(e.target.value, false);
-      // Automatically remesh & solve the newly chosen preset (120ms debounce allows immediate AMR/slider tweaks to batch cleanly!)
+    // Presets & Built-in parametric / bundled GLB geometry buttons
+    $('s-preset')?.addEventListener('change', async (e) => {
+      await this.applyPreset(e.target.value, false);
+      // Automatically remesh & solve the newly chosen preset
       this._invalidateActiveSolver('Meshing Preset…', 120);
     });
     const MESH_TO_PRESET = {
+      bmw_gt3: 'bmw_m4_gt3',
+      f35: 'f35_lightning',
+      harbinger: 'harbinger_cruiser',
+      monster_can: 'monster_can',
       drivaer: 'drivaer_fastback',
       f1: 'f1_car',
       jet: 'jet_wing',
@@ -2040,15 +2194,15 @@ class WindSimCFDV3 {
       cube: 'cube_bluff'
     };
     document.querySelectorAll('.cfd-mesh-item').forEach((btn) => {
-      btn.addEventListener('click', () => {
+      btn.addEventListener('click', async () => {
         const meshKey = btn.dataset.mesh;
         const mappedPreset = MESH_TO_PRESET[meshKey];
         if (mappedPreset && PRESET_CASES[mappedPreset]) {
-          this.applyPreset(mappedPreset, false);
+          await this.applyPreset(mappedPreset, false);
           this._invalidateActiveSolver('Meshing CAD…', 160);
         } else {
           this.state.meshType = meshKey;
-          this.state.groundMounted = meshKey === 'ahmed' || meshKey === 'drivaer' || meshKey === 'f1';
+          this.state.groundMounted = meshKey === 'ahmed' || meshKey === 'drivaer' || meshKey === 'f1' || meshKey === 'bmw_gt3';
           this.state.movingGround = this.state.groundMounted;
           this._syncUIFromState();
           this._rebuildTransformedGeometry();
@@ -2056,6 +2210,22 @@ class WindSimCFDV3 {
           this._invalidateActiveSolver('Meshing CAD…', 160);
         }
       });
+    });
+
+    // Model Heading (Face Wind) -180..+180 & quick 90-degree snap buttons
+    const setHeading = (degVal) => {
+      this.state.headingDeg = Math.max(-180, Math.min(180, parseFloat(degVal) || 0));
+      if ($('s-heading')) $('s-heading').value = String(this.state.headingDeg);
+      if ($('v-heading')) $('v-heading').textContent = `${this.state.headingDeg}°`;
+      document.querySelectorAll('[data-heading-snap]').forEach((b) => {
+        b.classList.toggle('is-active', parseFloat(b.dataset.headingSnap) === this.state.headingDeg);
+      });
+      this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing heading…', 220);
+    };
+    $('s-heading')?.addEventListener('input', (e) => setHeading(e.target.value));
+    document.querySelectorAll('[data-heading-snap]').forEach((b) => {
+      b.addEventListener('click', () => setHeading(b.dataset.headingSnap));
     });
 
     // Parametric controls (immediately cancel old solver and auto-remesh after drag settles!)
@@ -2082,6 +2252,11 @@ class WindSimCFDV3 {
       this._rebuildTransformedGeometry();
       this._invalidateActiveSolver('Remeshing yaw…', 280);
     });
+    $('c-ground-mounted')?.addEventListener('change', (e) => {
+      this.state.groundMounted = e.target.checked;
+      this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Updating floor mount…', 180);
+    });
     $('s-ride-height')?.addEventListener('input', (e) => {
       this.state.rideHeightM = parseFloat(e.target.value);
       if ($('v-ride-height')) $('v-ride-height').textContent = `${(this.state.rideHeightM * 1000).toFixed(0)} mm`;
@@ -2100,12 +2275,17 @@ class WindSimCFDV3 {
         this.state.meshType = 'custom';
         this.state.cadUnit = loaded.guessedUnit;
         this.state.fitToTunnel = true;
+        // Auto-orient Z-long Blender/Sketchfab GLB models by -90 deg so the long axis aligns into the wind!
+        const [rx, ry, rz] = loaded.rawDims || [1, 1, 1];
+        this.state.headingDeg = (rz > rx * 1.25 && rz > ry * 1.15) ? -90 : 0;
+        this.state.yawDeg = 0;
         if ($('s-cad-unit')) $('s-cad-unit').value = loaded.guessedUnit;
         this._syncUIFromState();
         this._rebuildTransformedGeometry();
         this._frameCamera('iso');
-        this.log(`Imported ${file.name} (${loaded.triangleCount.toLocaleString()} tris, auto unit: ${loaded.guessedUnit})`, 'ok');
-        toast(`Loaded ${file.name} (${loaded.triangleCount.toLocaleString()} triangles)`, 'ok');
+        const orientNote = this.state.headingDeg !== 0 ? ' (auto-aligned -90° along wind; use Heading buttons to flip)' : '';
+        this.log(`Imported ${file.name} (${loaded.triangleCount.toLocaleString()} tris, auto unit: ${loaded.guessedUnit})${orientNote}`, 'ok');
+        toast(`Loaded ${file.name} (${loaded.triangleCount.toLocaleString()} tris)${orientNote}`, 'ok');
         this._invalidateActiveSolver('Meshing Imported CAD…', 150);
       } catch (err) {
         this.setStatus('Import Failed', 'error');
@@ -2146,10 +2326,26 @@ class WindSimCFDV3 {
     });
 
     // Flow, Solver & Studio Controls (auto-update live solver cleanly so telemetry ALWAYS matches UI!)
-    $('s-phys-speed')?.addEventListener('input', (e) => {
-      this.state.uPhysical = parseFloat(e.target.value);
-      if ($('v-phys-speed')) $('v-phys-speed').textContent = `${this.state.uPhysical.toFixed(1)} m/s`;
+    const applyPhysSpeed = (rawVal) => {
+      const v = Math.max(0.05, Math.min(250, parseFloat(rawVal) || 1.0));
+      this.state.uPhysical = v;
+      if ($('s-phys-speed')) $('s-phys-speed').value = String(Math.max(0.1, v));
+      if ($('n-phys-speed')) $('n-phys-speed').value = String(v);
+      if ($('v-phys-speed')) $('v-phys-speed').textContent = `${v < 10 ? v.toFixed(2) : v.toFixed(1)} m/s`;
+      if (this.streamViz) this.streamViz.setConfig({ flowSpeedPhys: v });
       this._invalidateActiveSolver('Updating airspeed…', 300);
+    };
+    $('s-phys-speed')?.addEventListener('input', (e) => applyPhysSpeed(e.target.value));
+    $('n-phys-speed')?.addEventListener('change', (e) => applyPhysSpeed(e.target.value));
+    $('s-temp-c')?.addEventListener('input', (e) => {
+      this.state.tempC = parseFloat(e.target.value);
+      if ($('v-temp-c')) $('v-temp-c').textContent = `${this.state.tempC}°C`;
+      this._invalidateActiveSolver('Updating fluid temperature…', 260);
+    });
+    $('s-roughness')?.addEventListener('input', (e) => {
+      this.state.roughnessMm = parseFloat(e.target.value);
+      if ($('v-roughness')) $('v-roughness').textContent = this.state.roughnessMm <= 0.001 ? '0.00 mm (Smooth)' : `${this.state.roughnessMm.toFixed(2)} mm`;
+      this._invalidateActiveSolver('Updating wall roughness…', 260);
     });
     $('s-turb-intensity')?.addEventListener('input', (e) => {
       this.state.turbIntensityPct = parseFloat(e.target.value);

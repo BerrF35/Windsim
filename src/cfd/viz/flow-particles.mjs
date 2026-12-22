@@ -194,11 +194,12 @@ export class FlowStreakParticles {
   tick(dt) {
     if (!this.visible || !this.macro || !this.voxel || !this.scaling) return;
     const uInf = Math.max(1e-5, this.scaling.uLattice);
-    // Normalize visual advection speed so flow crosses the test section smoothly (~2.4 s transit!)
-    const visualSpeed = Math.max(2.2, this.voxel.domainSize[0] * 0.42);
+    // Scale perceptual advection speed smoothly with physical U_inf (0.1 m/s drifts gently; 100+ m/s streaks fast!)
+    const speedScale = Math.max(0.16, Math.min(2.4, Math.pow(Math.max(0.05, this.scaling.uPhysical || 35.0) / 35.0, 0.42)));
+    const visualSpeed = Math.max(2.2, this.voxel.domainSize[0] * 0.42) * speedScale;
     const velToWorld = visualSpeed / uInf;
     const stepDt = Math.min(0.035, Math.max(0.004, dt));
-    const tailTime = 0.042; // streak length ~42ms of travel -> crisp silky Ansys motion filaments!
+    const tailTime = 0.042 / Math.max(0.45, Math.sqrt(speedScale)); // keeps streak tails crisp across all speeds!
 
     const pos = this.pos;
     const lp = this.linePos;

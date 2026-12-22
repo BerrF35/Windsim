@@ -49,28 +49,45 @@ function getOcctBaseUrl() {
 function extractMergedGeometryFromObject3D(obj) {
   obj.updateMatrixWorld(true);
   const posList = [];
+  const normList = [];
   const idxList = [];
   let vOffset = 0;
   const v = new THREE.Vector3();
+  const n = new THREE.Vector3();
+  const normMat = new THREE.Matrix3();
 
   obj.traverse((child) => {
     if (!child.isMesh || !child.geometry) return;
     const g = child.geometry;
     const pos = g.getAttribute('position');
     if (!pos || pos.count < 3) return;
+    if (!g.getAttribute('normal')) g.computeVertexNormals();
+    const norm = g.getAttribute('normal');
     const mat = child.matrixWorld;
+    normMat.getNormalMatrix(mat);
+    const det = mat.determinant();
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i).applyMatrix4(mat);
       posList.push(v.x, v.y, v.z);
+      if (norm) {
+        n.fromBufferAttribute(norm, i).applyMatrix3(normMat).normalize();
+        normList.push(n.x, n.y, n.z);
+      } else {
+        normList.push(0, 1, 0);
+      }
     }
     const idx = g.getIndex();
+    const pushTri = (a, b, c) => {
+      if (det < 0) idxList.push(a + vOffset, c + vOffset, b + vOffset);
+      else idxList.push(a + vOffset, b + vOffset, c + vOffset);
+    };
     if (idx) {
-      for (let i = 0; i < idx.count; i++) {
-        idxList.push(idx.getX(i) + vOffset);
+      for (let i = 0; i + 2 < idx.count; i += 3) {
+        pushTri(idx.getX(i), idx.getX(i + 1), idx.getX(i + 2));
       }
     } else {
-      for (let i = 0; i < pos.count; i++) {
-        idxList.push(i + vOffset);
+      for (let i = 0; i + 2 < pos.count; i += 3) {
+        pushTri(i, i + 1, i + 2);
       }
     }
     vOffset += pos.count;
@@ -81,8 +98,52 @@ function extractMergedGeometryFromObject3D(obj) {
   }
   return {
     positions: new Float32Array(posList),
+    normals: new Float32Array(normList),
     indices: new Uint32Array(idxList)
   };
+}
+
+const _urlGlbCache = new Map();
+
+/**
+ * Fetch and parse a bundled pre-oriented .glb model from a static URL (cached in memory).
+ */
+export async function loadGLBFromUrl(url, label = 'GLB Model') {
+  if (_urlGlbCache.has(url)) return _urlGlbCache.get(url);
+  const resp = await fetch(url);
+  if (!resp.ok) {
+    throw new Error(`Failed to load model asset (${resp.status} ${resp.statusText}): ${url}`);
+  }
+  const buffer = await resp.arrayBuffer();
+  const gltf = await new Promise((resolve, reject) => {
+    new GLTFLoader().parse(buffer, '', resolve, reject);
+  });
+  const merged = extractMergedGeometryFromObject3D(gltf.scene);
+  const positions = merged.positions;
+  const normals = merged.normals;
+  const indices = merged.indices;
+
+  let minX = Infinity, minY = Infinity, minZ = Infinity;
+  let maxX = -Infinity, maxY = -Infinity, maxZ = -Infinity;
+  for (let i = 0; i < positions.length; i += 3) {
+    const x = positions[i], y = positions[i + 1], z = positions[i + 2];
+    if (x < minX) minX = x; if (x > maxX) maxX = x;
+    if (y < minY) minY = y; if (y > maxY) maxY = y;
+    if (z < minZ) minZ = z; if (z > maxZ) maxZ = z;
+  }
+  const mesh = {
+    positions,
+    normals,
+    indices,
+    name: label,
+    ext: 'glb',
+    rawDims: [maxX - minX, maxY - minY, maxZ - minZ],
+    guessedUnit: 'm',
+    triangleCount: Math.floor(indices.length / 3),
+    meta: { label }
+  };
+  _urlGlbCache.set(url, mesh);
+  return mesh;
 }
 
 /**
@@ -193,6 +254,7 @@ export function transformMeshData(rawMesh, transformOpts = {}, domainSize = [8, 
     fitToTunnel = false,
     fitFraction = 0.36,
     scaleMultiplier = 1.0,
+    headingDeg = 0,
     aoaDeg = 0,
     yawDeg = 0,
     rollDeg = 0,
@@ -220,14 +282,37 @@ export function transformMeshData(rawMesh, transformOpts = {}, domainSize = [8, 
   const cy = groundMounted ? minY : 0.5 * (minY + maxY);
   const cz = 0.5 * (minZ + maxZ);
 
+  // Pre-heading alignment rotation around Y (orients imported models so nose faces -X into +X wind!)
+  const rh = (headingDeg * Math.PI) / 180;
+  const cH = Math.cos(rh), sH = Math.sin(rh);
+
+  // Measure heading-aligned extents for intelligent fitToTunnel scaling
+  let hMinX = Infinity, hMinY = Infinity, hMinZ = Infinity;
+  let hMaxX = -Infinity, hMaxY = -Infinity, hMaxZ = -Infinity;
+  for (let i = 0; i < n; i += 3) {
+    const px = src[i] - cx;
+    const py = src[i + 1] - cy;
+    const pz = src[i + 2] - cz;
+    const hx = px * cH + pz * sH;
+    const hz = -px * sH + pz * cH;
+    if (hx < hMinX) hMinX = hx; if (hx > hMaxX) hMaxX = hx;
+    if (py < hMinY) hMinY = py; if (py > hMaxY) hMaxY = py;
+    if (hz < hMinZ) hMinZ = hz; if (hz > hMaxZ) hMaxZ = hz;
+  }
+  const hDx = Math.max(hMaxX - hMinX, 1e-6);
+  const hDy = Math.max(hMaxY - hMinY, 1e-6);
+  const hDz = Math.max(hMaxZ - hMinZ, 1e-6);
+
   let scale = (UNIT_SCALES_TO_METERS[unit] || 1.0) * scaleMultiplier;
   if (fitToTunnel) {
-    const rawMax = Math.max(maxX - minX, maxY - minY, maxZ - minZ, 1e-6);
-    const minDom = Math.min(domainSize[0] * 0.55, domainSize[1], domainSize[2]);
-    scale = (minDom * fitFraction) / rawMax;
+    // Fit streamwise length naturally (~35% of tunnel length) while keeping vertical & lateral blockage safe
+    const sX = (domainSize[0] * Math.max(0.32, fitFraction)) / hDx;
+    const sY = (domainSize[1] * 0.46) / hDy;
+    const sZ = (domainSize[2] * 0.54) / hDz;
+    scale = Math.min(sX, sY, sZ);
   }
 
-  // Build rotation matrix: Roll (X) -> Pitch/AoA (-Z so positive AoA raises -X leading edge) -> Yaw (Y)
+  // Build attitude rotation matrix after Heading: Roll (X) -> Pitch/AoA (-Z) -> Aerodynamic Yaw (Y)
   const rx = (rollDeg * Math.PI) / 180;
   const rz = (-aoaDeg * Math.PI) / 180;
   const ry = (yawDeg * Math.PI) / 180;
@@ -240,21 +325,25 @@ export function transformMeshData(rawMesh, transformOpts = {}, domainSize = [8, 
   let tMaxX = -Infinity, tMaxY = -Infinity, tMaxZ = -Infinity;
 
   for (let i = 0; i < n; i += 3) {
-    let x = (src[i] - cx) * scale;
+    const px = (src[i] - cx) * scale;
     let y = (src[i + 1] - cy) * scale;
-    let z = (src[i + 2] - cz) * scale;
+    const pz = (src[i + 2] - cz) * scale;
 
-    // Roll (X)
+    // 1. Heading alignment (Y)
+    let x = px * cH + pz * sH;
+    let z = -px * sH + pz * cH;
+
+    // 2. Roll (X)
     const y1 = y * cX - z * sX;
     const z1 = y * sX + z * cX;
     y = y1; z = z1;
 
-    // AoA Pitch (-Z)
+    // 3. AoA Pitch (-Z so positive AoA raises -X leading edge)
     const x2 = x * cZ - y * sZ;
     const y2 = x * sZ + y * cZ;
     x = x2; y = y2;
 
-    // Yaw (Y)
+    // 4. Aerodynamic Yaw (Y)
     const x3 = x * cY + z * sY;
     const z3 = -x * sY + z * cY;
     x = x3; z = z3;
@@ -280,7 +369,7 @@ export function transformMeshData(rawMesh, transformOpts = {}, domainSize = [8, 
   }
 
   const dims = [tMaxX - tMinX, tMaxY - tMinY, tMaxZ - tMinZ];
-  const unrotatedDims = [(maxX - minX) * scale, (maxY - minY) * scale, (maxZ - minZ) * scale];
+  const unrotatedDims = [hDx * scale, hDy * scale, hDz * scale];
 
   return {
     positions: out,
@@ -299,6 +388,7 @@ export function transformMeshData(rawMesh, transformOpts = {}, domainSize = [8, 
     meta: {
       ...(rawMesh.meta || {}),
       appliedScale: scale,
+      headingDeg,
       aoaDeg,
       yawDeg,
       rollDeg,

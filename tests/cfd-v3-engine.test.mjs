@@ -3,10 +3,13 @@ import assert from 'node:assert/strict';
 
 import {
   Q27, W27, CX, CY, CZ,
+  computeFluidProperties,
+  computeTurbulenceIntermittency,
   solveSpaldingWall,
   computePhysicalScaling,
   computeMaskellCorrection
 } from '../src/cfd/compute/constants.mjs';
+import { transformMeshData } from '../src/cad/loaders.mjs';
 import { collideCumulant27, CPULBMSolverV3 } from '../src/cfd/compute/cpu-solver.mjs';
 import {
   buildParametricNacaWing,
@@ -265,4 +268,40 @@ test('StreamtubeVisualizer Lagrangian travel time aTravel is strictly monotonic 
   const shift = viz.smokeMat.uniforms.uPhaseShift.value;
   assert.ok(shift >= 0 && shift < 1.0, `uPhaseShift must stay wrapped in [0, 1), got ${shift}`);
   viz.dispose();
+});
+
+test('Real physics parameter coupling: temperature, Mach/Re scaling, Nikuradse roughness, transition, and heading rotation', () => {
+  // 1. Temperature couples into ideal gas rho, Sutherland viscosity, and acoustic speed c_s
+  const coldAir = computeFluidProperties('air', -30);
+  const hotAir = computeFluidProperties('air', 50);
+  assert.ok(coldAir.rho > hotAir.rho * 1.25, 'Cold air (-30C) must be >25% denser than hot air (+50C)');
+  assert.ok(coldAir.cSound < hotAir.cSound - 35, 'Speed of sound must drop significantly in cold air');
+  assert.ok(coldAir.nu < hotAir.nu * 0.65, 'Kinematic viscosity must drop sharply in cold dense air');
+
+  // 2. Mach-coupled scaling produces distinct uLattice, unclamped nuMolecular, and compressibility across 0.2 -> 40 -> 140 m/s
+  const slow = computePhysicalScaling({ uPhysical: 0.2, rhoPhysical: 1.2, nuPhysical: 1.5e-5, cSound: 343, charLengthPhys: 4.0, dx: 0.1, coupleMach: true, gridNx: 128, useWale: true });
+  const track = computePhysicalScaling({ uPhysical: 40.0, rhoPhysical: 1.2, nuPhysical: 1.5e-5, cSound: 343, charLengthPhys: 4.0, dx: 0.1, coupleMach: true, gridNx: 128, useWale: true });
+  const jet = computePhysicalScaling({ uPhysical: 140.0, rhoPhysical: 1.2, nuPhysical: 1.5e-5, cSound: 343, charLengthPhys: 4.0, dx: 0.1, coupleMach: true, gridNx: 128, useWale: true });
+  assert.ok(slow.uLattice < track.uLattice && track.uLattice < jet.uLattice, 'uLattice must increase physically with Mach number');
+  assert.ok(slow.nuMolecular > track.nuMolecular * 50, 'Unclamped molecular nu must vary orders of magnitude with airspeed');
+  assert.ok(jet.compressibilityFactor > 1.05 && slow.compressibilityFactor === 1.0, 'Prandtl-Glauert compressibility must activate at high subsonic Mach');
+
+  // 3. Laminar-to-turbulent transition intermittency shuts off LES at low Re (e.g. glycerin/creeping flow)
+  const gLam = computeTurbulenceIntermittency(150, 0.015, 0);
+  const gTurb = computeTurbulenceIntermittency(5e6, 0.015, 0);
+  assert.equal(gLam, 0, 'Low-Re creeping flow must have zero turbulent intermittency');
+  assert.equal(gTurb, 1, 'High-Re flow must have full turbulent intermittency');
+
+  // 4. Nikuradse sand-grain roughness increases Spalding wall shear tauWall substantially
+  const smoothW = solveSpaldingWall(0.08, 0.8, 1e-6, 1.0, 0.0);
+  const roughW = solveSpaldingWall(0.08, 0.8, 1e-6, 1.0, 0.04); // 4mm roughness on 0.1m voxel
+  assert.ok(roughW.tauWall > smoothW.tauWall * 1.5, `Rough wall shear (${roughW.tauWall}) must strongly exceed smooth (${smoothW.tauWall})`);
+
+  // 5. Model heading alignment rotates +Z nose directly to -X (into +X wind) at headingDeg = -90
+  const raw = {
+    positions: new Float32Array([0, 0, 2,  0, 0, -2,  0, 1, 0]),
+    indices: new Uint32Array([0, 1, 2])
+  };
+  const aligned = transformMeshData(raw, { headingDeg: -90, aoaDeg: 0, yawDeg: 0 }, [10, 4, 4]);
+  assert.ok(aligned.positions[0] < -1.9, `Front nose (+Z) rotated by -90 deg heading must face -X, got x=${aligned.positions[0]}`);
 });

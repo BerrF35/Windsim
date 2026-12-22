@@ -25,7 +25,7 @@ struct SimUniforms {
   inletUz: f32,
   nu0: f32,
 
-  // Bit flags: bit0=WALE on, bit1=WMLES on, bit2=movingGround, bit3=ABL profile, bit4=RR-BGK fast mode
+  // Bit flags: bit0=WALE on, bit1=WMLES on, bit2=movingGround, bit3=ABL profile, bit4=RR-BGK fast mode, bit5=stationaryFloor (no-slip y=0)
   flags: u32,
   inletFace: u32, // 0:+X, 1:-X, 2:+Z, 3:-Z
   spongeLen: u32,
@@ -41,10 +41,10 @@ struct SimUniforms {
   refCenterZ: f32,
   boundaryCount: u32,
 
-  turbIntensity: f32, // Synthetic wind-tunnel inlet turbulence intensity Ti (0.0..0.08)
-  w3Cumulant: f32,    // 3rd-order cumulant relaxation rate (Geier parameterized: ~1.35)
-  _pad0: f32,
-  _pad1: f32,
+  turbIntensity: f32,  // Synthetic wind-tunnel inlet turbulence intensity Ti * gammaTurb
+  w3Cumulant: f32,     // 3rd-order cumulant relaxation rate
+  nuMolecular: f32,    // Exact unclamped physical molecular lattice viscosity (down to 1e-9) for Spalding WMLES
+  roughnessKsLat: f32, // Equivalent Nikuradse sand-grain roughness height ks / dx in lattice units
 };
 
 struct BoundaryNode {
@@ -465,7 +465,9 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
       }
     } else {
       // Domain outer faces
-      let isMovingFloor = (syi < 0) && !outX && !outZ && ((sim.flags & 4u) != 0u);
+      let isFloor = (syi < 0) && !outX && !outZ;
+      let isMovingFloor = isFloor && ((sim.flags & 4u) != 0u);
+      let isStationaryFloor = isFloor && ((sim.flags & 32u) != 0u);
       if (isMovingFloor) {
         // Moving-belt rolling road (y = 0) no-slip moving wall (disable momentum injection inside 1-voxel tire/body contact pinches!)
         let opp = 26u - q;
@@ -473,6 +475,9 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
         let inContactPinch = (y + 1u < ny) && (solidMask[idx + sy] > 0u);
         let cu = select(f32(cx) * sim.groundVelX + f32(cz) * sim.groundVelZ, 0.0, inContactPinch);
         f[q] = max(0.0, fBack + 6.0 * weight27(q) * cu);
+      } else if (isStationaryFloor) {
+        // Stationary no-slip wind-tunnel floor (u = 0 -> real floor boundary layer growth!)
+        f[q] = readPop(idx, 26u - q);
       } else {
         // Exact tangential-advecting specular free-slip reflection on lateral walls & edges!
         let tx = select(sx, i32(x), outX);
@@ -613,14 +618,17 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
     return;
   }
 
-  // Effective viscosity = nu0 + minimal LES stability floor + WALE_sgs + Two-Way Spalding WMLES nuWall + Acoustic Sponge
-  let nuSgsFloor = select(0.00004, select(0.00012, 0.0004, sim.nx <= 64u), sim.nx <= 96u);
+  // Effective viscosity = nu0 + velocity/transition-scaled LES floor + WALE_sgs + Two-Way Rough Spalding WMLES + Acoustic Sponge
+  let uInMag = max(0.015, length(vec3<f32>(sim.inletUx, sim.inletUy, sim.inletUz)));
+  let turbActive = clamp((sim.cwSmag * sim.cwSmag) / (0.325 * 0.325), 0.0, 1.0);
+  let nuSgsRaw = select(0.000035, select(0.00010, 0.00035, sim.nx <= 64u), sim.nx <= 96u);
+  let nuSgsFloor = nuSgsRaw * clamp(uInMag / 0.08, 0.35, 1.45) * turbActive;
   let nuBase = select(sim.nu0, max(sim.nu0, nuSgsFloor), (sim.flags & 1u) != 0u);
   var nuEff = nuBase + spongeViscosity(x, y, z);
-  if ((sim.flags & 1u) != 0u) {
+  if ((sim.flags & 1u) != 0u && sim.cwSmag > 1e-4) {
     nuEff = nuEff + computeWaleNu(x, y, z);
   }
-  // Two-way Spalding (1961) WMLES wall-shear eddy-viscosity feedback directly into fluid collision!
+  // Two-way Spalding (1961) + Nikuradse Roughness WMLES wall-shear eddy-viscosity feedback directly into fluid collision!
   if (isWallCell && ((sim.flags & 2u) != 0u)) {
     let bnW = boundaryNodes[bIdx];
     let wNorm = normalize(bnW.normalAndDist.xyz + vec3<f32>(1e-9, 0.0, 0.0));
@@ -630,29 +638,37 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
     if (uTanW > 1e-6) {
       let kappaW: f32 = 0.41;
       let eMinusKBW: f32 = 0.11860;
-      let nuMol = max(1e-6, sim.nu0);
+      let nuMol = max(1e-9, sim.nuMolecular);
+      let ksW = max(0.0, sim.roughnessKsLat);
       let uTauLamW = sqrt((nuMol * uTanW) / yDistW);
-      var uTauW = max(uTauLamW * 0.5, 0.042 * uTanW);
-      for (var itW: u32 = 0u; itW < 4u; itW = itW + 1u) {
-        let uPlusW = min(45.0, uTanW / max(1e-7, uTauW));
-        let kuW = kappaW * uPlusW;
-        let ekuW = exp(min(20.0, kuW));
-        let polyW = 1.0 + kuW + 0.5 * kuW * kuW + (1.0 / 6.0) * kuW * kuW * kuW;
-        let fvW = uPlusW + eMinusKBW * (ekuW - polyW) - (yDistW * uTauW) / nuMol;
-        let dfduW = 1.0 + eMinusKBW * kappaW * (ekuW - 1.0 - kuW - 0.5 * kuW * kuW);
-        let dfdtW = dfduW * (-uPlusW / max(1e-7, uTauW)) - yDistW / nuMol;
-        uTauW = clamp(uTauW - fvW / min(-1e-9, dfdtW), 1e-6, uTanW);
+      let yPlusLamW = (yDistW * uTauLamW) / nuMol;
+      let ksPlusLamW = (ksW * uTauLamW) / nuMol;
+      var uTauW = uTauLamW;
+      if (yPlusLamW > 5.0 || ksPlusLamW > 2.5) {
+        uTauW = max(uTauLamW * 0.5, 0.045 * uTanW);
+        for (var itW: u32 = 0u; itW < 5u; itW = itW + 1u) {
+          let uPlusW = min(45.0, uTanW / max(1e-7, uTauW));
+          let kuW = kappaW * uPlusW;
+          let ekuW = exp(min(20.0, kuW));
+          let polyW = 1.0 + kuW + 0.5 * kuW * kuW + (1.0 / 6.0) * kuW * kuW * kuW;
+          let ksPlusW = min(2500.0, (ksW * uTauW) / nuMol);
+          let coefW = eMinusKBW * (1.0 + 0.26 * ksPlusW);
+          let fvW = uPlusW + coefW * (ekuW - polyW) - (yDistW * uTauW) / nuMol;
+          let dfduW = 1.0 + coefW * kappaW * (ekuW - 1.0 - kuW - 0.5 * kuW * kuW);
+          let dfdtW = dfduW * (-uPlusW / max(1e-7, uTauW)) - yDistW / nuMol;
+          uTauW = clamp(uTauW - fvW / min(-1e-9, dfdtW), 1e-6, uTanW);
+        }
       }
       let nuEffWall = (uTauW * uTauW) / max(uTanW / yDistW, 1e-5);
       nuEff = nuEff + clamp(nuEffWall - nuBase, 0.0, 0.08);
     }
   }
-  // High-Mach local shock/singularity damper (0.0 everywhere in normal flow |u| <= 0.14;
-  // smoothly damps sharp CAD corner singularities before checkerboard instabilities can grow!)
+  // High-Mach local shock/singularity damper scaled relative to freestream Mach
   let uMagLocal = length(vec3<f32>(ux, uy, uz));
-  if (uMagLocal > 0.14) {
-    let shockT = clamp((uMagLocal - 0.14) / 0.06, 0.0, 1.0);
-    nuEff = nuEff + 0.28 * shockT * shockT;
+  let damperStart = max(0.145, uInMag * 1.85);
+  if (uMagLocal > damperStart) {
+    let shockT = clamp((uMagLocal - damperStart) / 0.065, 0.0, 1.0);
+    nuEff = nuEff + 0.30 * shockT * shockT;
   }
   let tauEff = clamp(3.0 * nuEff + 0.5, 0.50003, 2.0);
   let w1 = 1.0 / tauEff;
@@ -704,30 +720,39 @@ fn stepBouzidiWmles(@builtin(global_invocation_id) gid: vec3<u32>) {
   var yPlus: f32 = 0.0;
   var uTau: f32 = 0.0;
 
+  let nuMolB = max(1e-9, sim.nuMolecular);
+  let ksB = max(0.0, sim.roughnessKsLat);
   if ((sim.flags & 2u) != 0u && uTan > 1e-7) {
-    // Spalding (1961) Universal Law of the Wall (4 Newton iterations)
+    // Spalding (1961) + Nikuradse Roughness Universal Law of the Wall (5 Newton iterations)
     let kappa: f32 = 0.41;
     let eMinusKB: f32 = 0.11860;
-    let nu0 = max(1e-6, sim.nu0);
-    let uTauLam = sqrt((nu0 * uTan) / yDist);
-    uTau = max(uTauLam * 0.5, 0.042 * uTan);
-    for (var it: u32 = 0u; it < 4u; it = it + 1u) {
-      let uPlus = min(45.0, uTan / max(1e-7, uTau));
-      let ku = kappa * uPlus;
-      let eku = exp(min(20.0, ku));
-      let poly = 1.0 + ku + 0.5 * ku * ku + (1.0 / 6.0) * ku * ku * ku;
-      let fv = uPlus + eMinusKB * (eku - poly) - (yDist * uTau) / nu0;
-      let dfdu = 1.0 + eMinusKB * kappa * (eku - 1.0 - ku - 0.5 * ku * ku);
-      let dfdt = dfdu * (-uPlus / max(1e-7, uTau)) - yDist / nu0;
-      uTau = clamp(uTau - fv / min(-1e-9, dfdt), 1e-6, uTan);
+    let uTauLam = sqrt((nuMolB * uTan) / yDist);
+    let yPlusLam = (yDist * uTauLam) / nuMolB;
+    let ksPlusLam = (ksB * uTauLam) / nuMolB;
+    if (yPlusLam <= 5.0 && ksPlusLam <= 2.5) {
+      uTau = uTauLam;
+    } else {
+      uTau = max(uTauLam * 0.5, 0.045 * uTan);
+      for (var it: u32 = 0u; it < 5u; it = it + 1u) {
+        let uPlus = min(45.0, uTan / max(1e-7, uTau));
+        let ku = kappa * uPlus;
+        let eku = exp(min(20.0, ku));
+        let poly = 1.0 + ku + 0.5 * ku * ku + (1.0 / 6.0) * ku * ku * ku;
+        let ksPlus = min(2500.0, (ksB * uTau) / nuMolB);
+        let coef = eMinusKB * (1.0 + 0.26 * ksPlus);
+        let fv = uPlus + coef * (eku - poly) - (yDist * uTau) / nuMolB;
+        let dfdu = 1.0 + coef * kappa * (eku - 1.0 - ku - 0.5 * ku * ku);
+        let dfdt = dfdu * (-uPlus / max(1e-7, uTau)) - yDist / nuMolB;
+        uTau = clamp(uTau - fv / min(-1e-9, dfdt), 1e-6, uTan);
+      }
     }
-    yPlus = (yDist * uTau) / nu0;
+    yPlus = (yDist * uTau) / nuMolB;
     tauWall = rho * uTau * uTau;
   } else {
     // Laminar resolved wall shear
-    tauWall = rho * sim.nu0 * (uTan / yDist);
+    tauWall = rho * nuMolB * (uTan / yDist);
     uTau = sqrt(max(0.0, tauWall / max(rho, 1e-5)));
-    yPlus = (yDist * uTau) / max(1e-6, sim.nu0);
+    yPlus = (yDist * uTau) / nuMolB;
   }
 
   // Read current post-collision populations at boundary fluid node for Bouzidi IBB refinement

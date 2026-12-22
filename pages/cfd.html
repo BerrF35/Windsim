@@ -64,6 +64,10 @@
           <h2 class="cfd-section-heading" id="quickstart-heading">Validation Benchmarks &amp; Presets</h2>
           <label class="sr-only" for="s-preset">Select aerodynamic benchmark case</label>
           <select class="cfd-select" id="s-preset">
+            <option value="bmw_m4_gt3">2025 BMW M4 GT3 EVO (G82 Race Aero)</option>
+            <option value="f35_lightning">Lockheed Martin F-35 Lightning II (Stealth Fighter)</option>
+            <option value="harbinger_cruiser">D.S.S. Harbinger Battle Cruiser (Sci-Fi Hull)</option>
+            <option value="monster_can">Monster Ultra White Can (Bluff Cylinder)</option>
             <option value="rocket_sls">NASA Heavy Launch Rocket (Volumetric Aero)</option>
             <option value="drivaer_fastback" selected>GT Aero Fastback (Automotive Wind Tunnel)</option>
             <option value="f1_car">Formula Aero Race Car (F1 Wind Tunnel)</option>
@@ -90,7 +94,23 @@
             <span class="cfd-accordion-badge" id="mesh-badge-name">Ahmed Body</span>
           </summary>
           <div class="cfd-accordion-body">
-            <div class="cfd-mesh-grid" role="group" aria-label="Built-in parametric geometries">
+            <div class="cfd-mesh-grid" role="group" aria-label="Built-in CAD and GLB geometries">
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="bmw_gt3">
+                <span class="cfd-mesh-name">BMW M4 GT3</span>
+                <span class="cfd-mesh-meta">2025 EVO G82</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="f35">
+                <span class="cfd-mesh-name">F-35 Fighter</span>
+                <span class="cfd-mesh-meta">Lightning II</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="harbinger">
+                <span class="cfd-mesh-name">Harbinger</span>
+                <span class="cfd-mesh-meta">Battle cruiser</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="monster_can">
+                <span class="cfd-mesh-name">Monster Can</span>
+                <span class="cfd-mesh-meta">Bluff cylinder</span>
+              </button>
               <button type="button" class="cfd-mesh-item is-active" aria-pressed="true" data-mesh="drivaer">
                 <span class="cfd-mesh-name">GT Fastback</span>
                 <span class="cfd-mesh-meta">Wing + diffuser</span>
@@ -148,6 +168,20 @@
 
             <div class="cfd-ctl">
               <div class="cfd-ctl-row">
+                <label class="cfd-ctl-lbl" for="s-heading">Model Heading (Face Wind)</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-heading">0°</span>
+              </div>
+              <input type="range" class="cfd-range" id="s-heading" min="-180" max="180" step="5" value="0" />
+              <div class="cfd-toggle-group" role="group" aria-label="Quick heading snap" style="margin-top:5px;">
+                <button type="button" class="cfd-toggle-btn" data-heading-snap="-90">-90°</button>
+                <button type="button" class="cfd-toggle-btn is-active" data-heading-snap="0">0°</button>
+                <button type="button" class="cfd-toggle-btn" data-heading-snap="90">+90°</button>
+                <button type="button" class="cfd-toggle-btn" data-heading-snap="180">180°</button>
+              </div>
+            </div>
+
+            <div class="cfd-ctl">
+              <div class="cfd-ctl-row">
                 <label class="cfd-ctl-lbl" for="s-aoa">Angle of Attack (Pitch α)</label>
                 <span class="cfd-ctl-val tabular-nums" id="v-aoa">0°</span>
               </div>
@@ -159,7 +193,13 @@
                 <label class="cfd-ctl-lbl" for="s-yaw">Yaw Angle (Sideslip β)</label>
                 <span class="cfd-ctl-val tabular-nums" id="v-yaw">0°</span>
               </div>
-              <input type="range" class="cfd-range" id="s-yaw" min="-30" max="30" step="1" value="0" />
+              <input type="range" class="cfd-range" id="s-yaw" min="-90" max="90" step="1" value="0" />
+            </div>
+
+            <div class="cfd-ctl">
+              <label class="cfd-checkbox-label">
+                <input type="checkbox" id="c-ground-mounted" checked /> Ground Mounted (Sit on Tunnel Floor)
+              </label>
             </div>
 
             <div class="cfd-ctl">
@@ -196,18 +236,37 @@
                 <label class="cfd-ctl-lbl" for="s-phys-speed">Freestream Airspeed U∞</label>
                 <span class="cfd-ctl-val tabular-nums" id="v-phys-speed">40.0 m/s</span>
               </div>
-              <input type="range" class="cfd-range" id="s-phys-speed" min="1" max="100" step="0.5" value="40" />
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input type="range" class="cfd-range" id="s-phys-speed" min="0.1" max="250" step="0.1" value="40" style="flex:1;" />
+                <input type="number" class="cfd-input-mini tabular-nums" id="n-phys-speed" min="0.05" max="250" step="0.1" value="40" aria-label="Exact airspeed in m/s" style="width:68px;padding:3px 6px;" />
+              </div>
             </div>
 
             <div class="cfd-ctl">
               <label class="cfd-ctl-lbl" for="s-fluid">Fluid Medium</label>
               <select class="cfd-select" id="s-fluid">
-                <option value="air" selected>Air (20°C, 1.225 kg/m³)</option>
-                <option value="air_alt">Air (3,000 m ISA, 0.909 kg/m³)</option>
-                <option value="water">Water (20°C, 998.2 kg/m³)</option>
-                <option value="oil">Light Oil (870 kg/m³)</option>
-                <option value="glycerin">Glycerin (1261 kg/m³)</option>
+                <option value="air" selected>Air (Sea Level, ISA)</option>
+                <option value="air_alt">Air (3,000 m Altitude)</option>
+                <option value="water">Water (Liquid)</option>
+                <option value="oil">Light Oil (SAE 10)</option>
+                <option value="glycerin">Glycerin (High Viscosity)</option>
               </select>
+            </div>
+
+            <div class="cfd-ctl">
+              <div class="cfd-ctl-row">
+                <label class="cfd-ctl-lbl" for="s-temp-c">Fluid Temperature T</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-temp-c">20°C</span>
+              </div>
+              <input type="range" class="cfd-range" id="s-temp-c" min="-40" max="60" step="1" value="20" />
+            </div>
+
+            <div class="cfd-ctl">
+              <div class="cfd-ctl-row">
+                <label class="cfd-ctl-lbl" for="s-roughness">Surface Roughness ks</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-roughness">0.00 mm (Smooth)</span>
+              </div>
+              <input type="range" class="cfd-range" id="s-roughness" min="0" max="5" step="0.05" value="0" />
             </div>
 
             <div class="cfd-ctl">
@@ -751,6 +810,8 @@
           Ref Area: <span id="r-ref-area">—</span><br />
           Dynamic Pressure q: <span id="r-dyn-pres">—</span> | Blockage: <span id="r-blockage">—</span><br />
           Reynolds: Target <span id="r-re-target">—</span> | Solved <span id="r-re-actual">—</span><br />
+          Mach / Regime: <span id="r-mach-regime">—</span><br />
+          Fluid: <span id="r-fluid-props">—</span><br />
           Wall y+: <span id="r-yplus">—</span> | τ<sub>w</sub>: <span id="r-tauw">—</span><br />
           Vortex Shedding: <span id="r-strouhal">—</span>
         </div>

@@ -334,12 +334,15 @@ export class VolumeCloudVisualizer {
    * distributions (immune to single-voxel sharp-corner spikes that would otherwise hide
    * the entire billowing wake cloud behind a rocket nozzle or wingtip!).
    */
-  updateFieldScales(macro, derived, mask, res) {
+  updateFieldScales(macro, derived, mask, res, uLat = 0.08) {
     if (!macro || !derived || !mask || !res) return;
     const [nx, ny, nz] = res;
     const N = nx * ny * nz;
     const sy = nx, sz = nx * ny;
     const stride = Math.max(4, Math.floor(N / 45000));
+    const uScale = Math.max(0.35, Math.min(1.6, (uLat || 0.08) / 0.08));
+    const omFloor = 0.0015 * uScale;
+    const qFloor = 1e-5 * uScale * uScale;
 
     const omSamples = [];
     const qSamples = [];
@@ -350,8 +353,8 @@ export class VolumeCloudVisualizer {
       const k = i * 4;
       const om = derived[k];
       const q = derived[k + 1];
-      if (om > 0.0015) omSamples.push(om);
-      if (q > 1e-5) qSamples.push(q);
+      if (om > omFloor) omSamples.push(om);
+      if (q > qFloor) qSamples.push(q);
 
       const x = i % nx;
       const y = ((i / nx) | 0) % ny;
@@ -371,13 +374,14 @@ export class VolumeCloudVisualizer {
       return arr[Math.min(arr.length - 1, Math.floor(arr.length * p))];
     };
 
-    const pOm = percentile(omSamples, 0.96, 0.035);
-    const pQ = percentile(qSamples, 0.95, 0.00035);
+    const pOm = percentile(omSamples, 0.96, 0.035 * uScale);
+    const pQ = percentile(qSamples, 0.95, 0.00035 * uScale * uScale);
     const pGrad = percentile(gradSamples, 0.985, 0.003);
 
-    this.pass.uniforms.uPeakOmega.value = Math.max(0.012, Math.min(0.085, pOm * 1.15));
-    this.pass.uniforms.uPeakQ.value = Math.max(5e-5, Math.min(0.002, pQ * 1.15));
-    this.pass.uniforms.uPeakGradRho.value = Math.max(3e-4, Math.min(0.012, pGrad * 1.10));
+    this.pass.uniforms.uPeakOmega.value = Math.max(0.005 * uScale, Math.min(0.085 * uScale, pOm * 1.15));
+    this.pass.uniforms.uPeakQ.value = Math.max(2e-5 * uScale * uScale, Math.min(0.002 * uScale * uScale, pQ * 1.15));
+    // Physical Schlieren floor: low-Mach incompressible flow stays crystal clear while high-Mach flow reveals density waves!
+    this.pass.uniforms.uPeakGradRho.value = Math.max(0.0014, Math.min(0.015, pGrad * 1.10));
   }
 
   setColormap(name) {
