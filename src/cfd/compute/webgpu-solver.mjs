@@ -85,7 +85,7 @@ export class WebGPULBMSolver {
     this._hostYPlus = null;
     this._hostMask = null;
     this._lastFluidRhoInf = 1.0;
-    this._uniformBufScratch = new ArrayBuffer(80);
+    this._uniformBufScratch = new ArrayBuffer(96);
     this._uniformU32 = new Uint32Array(this._uniformBufScratch);
     this._uniformF32 = new Float32Array(this._uniformBufScratch);
     this._derivedBufScratch = new ArrayBuffer(32);
@@ -311,7 +311,7 @@ export class WebGPULBMSolver {
     device.queue.writeBuffer(cellToBoundaryBuf, 0, cellToBoundary);
 
     const uniformBuf = device.createBuffer({
-      size: 80, // 20 * 4 bytes
+      size: 96, // 24 * 4 bytes
       usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST
     });
     const derivedUniformBuf = device.createBuffer({
@@ -543,6 +543,11 @@ export class WebGPULBMSolver {
     f32[17] = (this.config.refCenterLat && this.config.refCenterLat[1]) || grid.res[1] * 0.5;
     f32[18] = (this.config.refCenterLat && this.config.refCenterLat[2]) || grid.res[2] * 0.5;
     u32[19] = grid.boundaryCount;
+
+    f32[20] = Math.max(0.0, Math.min(0.08, this.config.turbIntensity ?? 0.0));
+    f32[21] = Math.max(1.0, Math.min(1.65, this.config.w3Cumulant ?? 1.35));
+    f32[22] = 0.0;
+    f32[23] = 0.0;
 
     this.device.queue.writeBuffer(grid.buffers.uniformBuf, 0, this._uniformBufScratch);
   }

@@ -40,6 +40,11 @@ struct SimUniforms {
   refCenterY: f32,
   refCenterZ: f32,
   boundaryCount: u32,
+
+  turbIntensity: f32, // Synthetic wind-tunnel inlet turbulence intensity Ti (0.0..0.08)
+  w3Cumulant: f32,    // 3rd-order cumulant relaxation rate (Geier parameterized: ~1.35)
+  _pad0: f32,
+  _pad1: f32,
 };
 
 struct BoundaryNode {
@@ -205,14 +210,15 @@ fn spongeViscosity(x: u32, y: u32, z: u32) -> f32 {
   return 0.06 * t * t;
 }
 
-// Separable 3-pass D3Q27 Cumulant collision (Geier et al., 2015)
+// Separable 3-pass D3Q27 Parameterized Cumulant collision (Geier et al., 2015/2017)
 fn collideCumulant(
   f: ptr<function, array<f32, 27>>,
   rho: f32,
   ux: f32,
   uy: f32,
   uz: f32,
-  w1: f32
+  w1: f32,
+  w3: f32
 ) {
   let invRho = 1.0 / max(rho, 1e-6);
 
@@ -285,8 +291,8 @@ fn collideCumulant(
   let s101 = om1 * c101;
   let s011 = om1 * c011;
 
-  // All 3rd..6th non-hydrodynamic ghost cumulants relax cleanly to 0 (All-One Cumulant LES),
-  // reconstructing exact factorized higher central moments (full Galilean invariance!).
+  // Parameterized Cumulant LES (Geier 2015/2017): relax 3rd-order shear cumulants at w3 (~1.35)
+  // instead of wiping them out at 1.0, sharply reducing O(dx^4) hyperviscosity on thin shear layers!
   var ks: array<f32, 27>;
   for (var i: u32 = 0u; i < 27u; i = i + 1u) {
     ks[i] = 0.0;
@@ -298,6 +304,15 @@ fn collideCumulant(
   ks[4u]  = s110;
   ks[10u] = s101;
   ks[12u] = s011;
+
+  let om3 = 1.0 - clamp(w3, 1.0, 1.65);
+  ks[5u]  = om3 * k[5u];   // k210
+  ks[7u]  = om3 * k[7u];   // k120
+  ks[11u] = om3 * k[11u];  // k201
+  ks[13u] = om3 * k[13u];  // k111
+  ks[15u] = om3 * k[15u];  // k021
+  ks[19u] = om3 * k[19u];  // k102
+  ks[21u] = om3 * k[21u];  // k012
 
   // Exact 4th-order central moments from 2nd-order cumulants
   ks[8u]  = (s200 * s020 + 2.0 * s110 * s110) * invRho; // k220
@@ -502,6 +517,35 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
     ux = sim.inletUx * scale;
     uy = sim.inletUy * scale;
     uz = sim.inletUz * scale;
+
+    // Synthetic multi-mode wind-tunnel inlet turbulence (Kraichnan harmonic eddies)
+    // Breaks exact mirror symmetry naturally & feeds realistic Ti (0.5%-5%) into separated shear layers!
+    if (sim.turbIntensity > 0.0001) {
+      let uMag = max(0.01, length(vec3<f32>(ux, uy, uz)));
+      let amp = sim.turbIntensity * uMag;
+      let yn = f32(y) / max(1.0, f32(ny - 1u));
+      let zn = select(f32(z) / max(1.0, f32(nz - 1u)), f32(x) / max(1.0, f32(nx - 1u)), sim.inletFace >= 2u);
+      // Taper fluctuations smoothly to zero at outer tunnel walls
+      let wallEnv = sin(yn * 3.14159265) * sin(zn * 3.14159265);
+      let t = f32(sim.step) * 0.055;
+      let p1 = 6.283185 * (1.0 * yn + 1.3 * zn) - 0.85 * t + 0.7;
+      let p2 = 6.283185 * (2.1 * yn - 1.7 * zn) - 1.37 * t + 2.1;
+      let p3 = 6.283185 * (3.3 * yn + 2.6 * zn) - 2.11 * t + 3.8;
+      let p4 = 6.283185 * (-1.5 * yn + 2.9 * zn) - 1.73 * t + 4.9;
+      let dStream = 0.40 * (sin(p1) + 0.7 * cos(p2) + 0.5 * sin(p3) - 0.4 * cos(p4));
+      let dVert   = 0.48 * (cos(p1 + 1.1) - 0.75 * sin(p2 + 0.4) + 0.55 * cos(p3 + 2.3) + 0.45 * sin(p4));
+      let dLat    = 0.48 * (sin(p1 + 2.4) + 0.7 * cos(p2 + 1.7) - 0.5 * sin(p3 + 0.9) + 0.5 * cos(p4 + 1.5));
+      let envAmp = amp * wallEnv;
+      if (sim.inletFace < 2u) {
+        ux = clamp(ux + envAmp * dStream, -0.20, 0.20);
+        uy = clamp(uy + envAmp * dVert,   -0.18, 0.18);
+        uz = clamp(uz + envAmp * dLat,    -0.18, 0.18);
+      } else {
+        uz = clamp(uz + envAmp * dStream, -0.20, 0.20);
+        uy = clamp(uy + envAmp * dVert,   -0.18, 0.18);
+        ux = clamp(ux + envAmp * dLat,    -0.18, 0.18);
+      }
+    }
     // Regularized non-equilibrium extrapolation from interior neighbor
     let nxIn = select(x, select(x + 1u, x - 1u, sim.inletFace == 1u), sim.inletFace < 2u);
     let nzIn = select(z, select(z + 1u, z - 1u, sim.inletFace == 3u), sim.inletFace >= 2u);
@@ -590,8 +634,8 @@ fn stepMain(@builtin(global_invocation_id) gid: vec3<u32>) {
       f[q] = feq + (1.0 - w1) * (f[q] - feq);
     }
   } else {
-    // Full D3Q27 Cumulant Collision (Geier 2015)
-    collideCumulant(&f, rho, ux, uy, uz, w1);
+    // Full D3Q27 Parameterized Cumulant Collision (Geier 2015/2017)
+    collideCumulant(&f, rho, ux, uy, uz, w1, sim.w3Cumulant);
   }
 
   macroOut[idx] = vec4<f32>(ux, uy, uz, rho);

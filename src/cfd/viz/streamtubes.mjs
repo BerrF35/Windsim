@@ -20,15 +20,17 @@ export class StreamtubeVisualizer {
 
     this.visible = true;
     this.rakeMode = 'body_rake'; // 'body_rake' | 'centerline' | 'inlet_grid' | 'wake_ring' | 'custom_point'
-    this.seedCount = 96;
+    this.streamStyle = 'strips'; // 'strips' (NASA segmented ribbons) | 'ribbons' (flat twist ribbons) | 'tubes' (continuous 3D tubes)
+    this.seedCount = 160;
     this.tubeRadius = 0.0044;
     this.colormap = 'ansys_rainbow';
-    this.animateSmoke = false; // Crisp solid Ansys/SimScale ribbons (zero blinking pulse clutter!)
+    this.animateSmoke = true; // Gentle velocity-locked strip flow in 'strips' mode (respects reduced motion!)
     this.rakeX = 0.0;      // -0.85..+0.85 normalized streamwise/X offset
     this.rakeY = 0.0;      // -0.85..+0.85 normalized vertical/Y offset
     this.rakeZ = 0.0;      // -0.85..+0.85 normalized spanwise/Z offset
     this.rakeSpread = 1.0; // 0.25..1.6 spread scale
     this.showRakeMarker = false;
+    this._prefersReducedMotion = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
     this.tubeMesh = null;
     this.rakeMarker = this._buildRakeMarker();
@@ -36,19 +38,23 @@ export class StreamtubeVisualizer {
     this.smokeMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: true,
+      side: THREE.DoubleSide,
       uniforms: {
         uTime: { value: 0 },
-        uAnimate: { value: 0.0 }
+        uAnimate: { value: 1.0 },
+        uStripMode: { value: 1.0 }
       },
       vertexShader: /* glsl */ `
         attribute float aArc;
         attribute float aSpeed;
+        attribute float aPhase;
         attribute vec3 aColor;
         varying vec3 vNormal;
         varying vec3 vViewPos;
         varying vec3 vColor;
         varying float vArc;
         varying float vSpeed;
+        varying float vPhase;
         void main() {
           vec4 mv = modelViewMatrix * vec4(position, 1.0);
           vViewPos = -mv.xyz;
@@ -56,6 +62,7 @@ export class StreamtubeVisualizer {
           vColor = aColor;
           vArc = aArc;
           vSpeed = aSpeed;
+          vPhase = aPhase;
           gl_Position = projectionMatrix * mv;
         }
       `,
@@ -63,28 +70,35 @@ export class StreamtubeVisualizer {
         precision highp float;
         uniform float uTime;
         uniform float uAnimate;
+        uniform float uStripMode;
         varying vec3 vNormal;
         varying vec3 vViewPos;
         varying vec3 vColor;
         varying float vArc;
         varying float vSpeed;
+        varying float vPhase;
         void main() {
           vec3 N = normalize(vNormal);
+          if (!gl_FrontFacing) N = -N;
           vec3 V = normalize(vViewPos);
           vec3 L = normalize(vec3(0.35, 0.85, 0.40));
-          float diff = 0.58 + 0.42 * max(dot(N, L), 0.0);
-          float spec = pow(max(dot(reflect(-L, N), V), 0.0), 26.0) * 0.32;
-          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.24;
+          float diff = 0.56 + 0.44 * max(dot(N, L), 0.0);
+          float spec = pow(max(dot(reflect(-L, N), V), 0.0), 28.0) * 0.34;
+          float fresnel = pow(1.0 - max(dot(N, V), 0.0), 2.4) * 0.22;
 
-          // Clean, solid, silky Ansys / SimScale streamline ribbon shading (zero internal pulse clutter!)
           vec3 col = vColor * (diff * 1.04) + vColor * fresnel + vec3(spec * 0.52);
-          float alpha = 0.84;
+          float alpha = 0.88;
 
-          if (uAnimate > 0.5) {
-            float phase = fract(vArc * 0.44 - uTime * (0.85 + 0.35 * clamp(vSpeed, 0.2, 1.8)));
-            float pulse = smoothstep(0.0, 0.14, phase) * (1.0 - smoothstep(0.18, 0.62, phase));
-            col = col * (0.76 + 0.62 * pulse) + vColor * (0.28 * pulse);
-            alpha = 0.56 + 0.32 * pulse;
+          if (uStripMode > 0.5) {
+            // NASA / Ansys Segmented Aerodynamic Ribbon Strips: crisp staggered tapered segments!
+            float adv = uAnimate > 0.5 ? uTime * (0.62 + 0.28 * clamp(vSpeed, 0.2, 1.8)) : 0.0;
+            float seg = fract(vArc * 0.58 + vPhase - adv);
+            // Smooth bullet-head leading tip and crisp tapered tail, clean open gap between strips
+            float mask = smoothstep(0.06, 0.24, seg) * (1.0 - smoothstep(0.64, 0.72, seg));
+            if (mask < 0.04) discard;
+            float headBoost = smoothstep(0.45, 0.68, seg);
+            col = col * (0.90 + 0.26 * headBoost) + vColor * (0.14 * headBoost);
+            alpha = 0.90 * mask;
           }
           gl_FragColor = vec4(col, alpha);
         }
@@ -112,12 +126,17 @@ export class StreamtubeVisualizer {
       this.group.visible = this.visible;
     }
     if (opts.rakeMode !== undefined) this.rakeMode = opts.rakeMode;
-    if (opts.seedCount !== undefined) this.seedCount = Math.max(24, Math.min(280, opts.seedCount));
+    if (opts.streamStyle !== undefined) {
+      this.streamStyle = opts.streamStyle;
+      this.smokeMat.uniforms.uStripMode.value = this.streamStyle === 'strips' ? 1.0 : 0.0;
+      this.smokeMat.depthWrite = this.streamStyle !== 'strips';
+    }
+    if (opts.seedCount !== undefined) this.seedCount = Math.max(24, Math.min(400, opts.seedCount));
     if (opts.tubeRadius !== undefined) this.tubeRadius = opts.tubeRadius;
     if (opts.colormap !== undefined) this.colormap = opts.colormap;
     if (opts.animateSmoke !== undefined) {
       this.animateSmoke = !!opts.animateSmoke;
-      this.smokeMat.uniforms.uAnimate.value = this.animateSmoke ? 1.0 : 0.0;
+      this.smokeMat.uniforms.uAnimate.value = (this.animateSmoke && !this._prefersReducedMotion) ? 1.0 : 0.0;
     }
     if (opts.rakeX !== undefined) this.rakeX = Math.max(-0.88, Math.min(0.88, opts.rakeX));
     if (opts.rakeY !== undefined) this.rakeY = Math.max(-0.88, Math.min(0.88, opts.rakeY));
@@ -412,22 +431,27 @@ export class StreamtubeVisualizer {
     if (!this.visible || !macro || !mask || !voxel) return;
 
     const seeds = this._buildSeeds(voxel, inletDir);
-    const ds = voxel.dx * 0.52;
-    const maxFwd = Math.min(320, Math.round(Math.max(...voxel.res) * 3.1));
+    const ds = voxel.dx * 0.56;
+    const maxFwd = Math.min(320, Math.round(Math.max(...voxel.res) * 3.0));
     const maxBwd = Math.round(maxFwd * 0.42);
     const uInf = Math.max(1e-5, scaling.uLattice);
-    const radialSegs = 5;
-    const rad = Math.max(0.0042, this.tubeRadius * Math.min(...voxel.domainSize) * 0.36);
+    const isRibbon = this.streamStyle === 'ribbons' || this.streamStyle === 'strips';
+    const radialSegs = isRibbon ? 2 : 5;
+    const rad = Math.max(0.0042, this.tubeRadius * Math.min(...voxel.domainSize) * (isRibbon ? 0.62 : 0.36));
 
     const positions = [];
     const normals = [];
     const colors = [];
     const arcs = [];
     const speeds = [];
+    const phases = [];
     const indices = [];
     const rgb = [0, 0, 0];
 
-    for (const seed of seeds) {
+    for (let sIdx = 0; sIdx < seeds.length; sIdx++) {
+      const seed = seeds[sIdx];
+      // Golden-ratio staggered phase per strand so segmented NASA strips never march in unnatural walls!
+      const strandPhase = (sIdx * 0.61803398875) % 1.0;
       const bwd = this._integrateDirection(macro, mask, voxel, seed, -1, maxBwd, ds);
       const fwd = this._integrateDirection(macro, mask, voxel, seed, 1, maxFwd, ds);
 
@@ -447,11 +471,12 @@ export class StreamtubeVisualizer {
       const nPts = lineSpds.length;
       if (nPts < 5) continue;
 
-      // Decimate gently on ultra-long trajectories (every 2nd point on straight segments) to keep triangles snappy
-      const stepStride = nPts > 180 ? 2 : 1;
+      // Decimate gently on ultra-long trajectories to keep 300-400 NASA ribbons ultra-snappy!
+      const stepStride = nPts > 140 ? 2 : 1;
       const baseVertex = positions.length / 3;
       let arcLen = 0;
       let nx = 0, ny = 1, nz = 0;
+      let prevTx = 1, prevTy = 0, prevTz = 0;
       let outCount = 0;
 
       for (let i = 0; i < nPts; i += stepStride) {
@@ -466,10 +491,27 @@ export class StreamtubeVisualizer {
 
         if (outCount > 0) {
           arcLen += Math.hypot(px - linePts[iPrev * 3], py - linePts[iPrev * 3 + 1], pz - linePts[iPrev * 3 + 2]);
+          // Blend gentle Frenet curvature twist into ribbon orientation so swirling vortex cores visibly twist ribbons!
+          if (isRibbon) {
+            const dtx = tx - prevTx, dty = ty - prevTy, dtz = tz - prevTz;
+            const cMag = Math.hypot(dtx, dty, dtz);
+            if (cMag > 0.015) {
+              const cx = ty * dtz - tz * dty;
+              const cy = tz * dtx - tx * dtz;
+              const cz = tx * dty - ty * dtx;
+              const cl = Math.hypot(cx, cy, cz) || 1;
+              const blend = Math.min(0.28, cMag * 1.4);
+              nx = nx * (1 - blend) + (cx / cl) * blend;
+              ny = ny * (1 - blend) + (cy / cl) * blend;
+              nz = nz * (1 - blend) + (cz / cl) * blend;
+            }
+          }
         } else {
           if (Math.abs(ty) > 0.9) { nx = 1; ny = 0; nz = 0; }
           else { nx = 0; ny = 1; nz = 0; }
         }
+        prevTx = tx; prevTy = ty; prevTz = tz;
+
         const dotTN = tx * nx + ty * ny + tz * nz;
         nx -= dotTN * tx; ny -= dotTN * ty; nz -= dotTN * tz;
         const nLen = Math.hypot(nx, ny, nz) || 1;
@@ -479,34 +521,51 @@ export class StreamtubeVisualizer {
         const bz = tx * ny - ty * nx;
 
         const spdRatio = lineSpds[i] / uInf;
-        // Cool-centered Ansys spectrum: wake (0..0.65 U_inf) = royal blue/cyan, freestream (1.0 U_inf) = crisp emerald-cyan, suction crests (1.25..1.75 U_inf) = yellow/red!
         const tColor = Math.max(0, Math.min(1, (spdRatio - 0.05) / 1.65));
         sampleColormap(this.colormap, tColor, rgb, true);
 
-        // Taper smoothly at the very tips of each ribbon for silky Ansys visual polish
         const tipFade = Math.min(1, outCount / 3, ((nPts - 1 - i) / stepStride) / 3);
         const rLocal = rad * (0.45 + 0.55 * Math.max(0, tipFade));
 
-        for (let r = 0; r < radialSegs; r++) {
-          const ang = (r / radialSegs) * Math.PI * 2;
-          const ca = Math.cos(ang), sa = Math.sin(ang);
-          const vnx = ca * nx + sa * bx;
-          const vny = ca * ny + sa * by;
-          const vnz = ca * nz + sa * bz;
-          positions.push(px + vnx * rLocal, py + vny * rLocal, pz + vnz * rLocal);
-          normals.push(vnx, vny, vnz);
-          colors.push(rgb[0], rgb[1], rgb[2]);
-          arcs.push(arcLen);
-          speeds.push(spdRatio);
-        }
+        if (isRibbon) {
+          // Flat 2-vertex wide aerodynamic ribbon spanning [-bx, +bx] with smooth surface normal `n`
+          positions.push(px - bx * rLocal, py - by * rLocal, pz - bz * rLocal);
+          positions.push(px + bx * rLocal, py + by * rLocal, pz + bz * rLocal);
+          normals.push(nx, ny, nz, nx, ny, nz);
+          colors.push(rgb[0], rgb[1], rgb[2], rgb[0], rgb[1], rgb[2]);
+          arcs.push(arcLen, arcLen);
+          speeds.push(spdRatio, spdRatio);
+          phases.push(strandPhase, strandPhase);
 
-        if (outCount > 0) {
-          const r0 = baseVertex + (outCount - 1) * radialSegs;
-          const r1 = baseVertex + outCount * radialSegs;
+          if (outCount > 0) {
+            const r0 = baseVertex + (outCount - 1) * 2;
+            const r1 = baseVertex + outCount * 2;
+            indices.push(r0, r1, r1 + 1);
+            indices.push(r0, r1 + 1, r0 + 1);
+          }
+        } else {
           for (let r = 0; r < radialSegs; r++) {
-            const rn = (r + 1) % radialSegs;
-            indices.push(r0 + r, r1 + r, r1 + rn);
-            indices.push(r0 + r, r1 + rn, r0 + rn);
+            const ang = (r / radialSegs) * Math.PI * 2;
+            const ca = Math.cos(ang), sa = Math.sin(ang);
+            const vnx = ca * nx + sa * bx;
+            const vny = ca * ny + sa * by;
+            const vnz = ca * nz + sa * bz;
+            positions.push(px + vnx * rLocal, py + vny * rLocal, pz + vnz * rLocal);
+            normals.push(vnx, vny, vnz);
+            colors.push(rgb[0], rgb[1], rgb[2]);
+            arcs.push(arcLen);
+            speeds.push(spdRatio);
+            phases.push(strandPhase);
+          }
+
+          if (outCount > 0) {
+            const r0 = baseVertex + (outCount - 1) * radialSegs;
+            const r1 = baseVertex + outCount * radialSegs;
+            for (let r = 0; r < radialSegs; r++) {
+              const rn = (r + 1) % radialSegs;
+              indices.push(r0 + r, r1 + r, r1 + rn);
+              indices.push(r0 + r, r1 + rn, r0 + rn);
+            }
           }
         }
         outCount++;
@@ -520,6 +579,7 @@ export class StreamtubeVisualizer {
       geom.setAttribute('aColor', new THREE.Float32BufferAttribute(colors, 3));
       geom.setAttribute('aArc', new THREE.Float32BufferAttribute(arcs, 1));
       geom.setAttribute('aSpeed', new THREE.Float32BufferAttribute(speeds, 1));
+      geom.setAttribute('aPhase', new THREE.Float32BufferAttribute(phases, 1));
       geom.setIndex(indices);
       this.tubeMesh = new THREE.Mesh(geom, this.smokeMat);
       this.tubeMesh.visible = this.visible;

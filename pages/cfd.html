@@ -64,6 +64,7 @@
           <h2 class="cfd-section-heading" id="quickstart-heading">Validation Benchmarks &amp; Presets</h2>
           <label class="sr-only" for="s-preset">Select aerodynamic benchmark case</label>
           <select class="cfd-select" id="s-preset">
+            <option value="rocket_sls">NASA Heavy Launch Rocket (Volumetric Aero)</option>
             <option value="drivaer_fastback" selected>GT Aero Fastback (Automotive Wind Tunnel)</option>
             <option value="f1_car">Formula Aero Race Car (F1 Wind Tunnel)</option>
             <option value="jet_wing">Swept Jet Aircraft (Transonic Wing)</option>
@@ -101,6 +102,10 @@
               <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="jet">
                 <span class="cfd-mesh-name">Swept Jet</span>
                 <span class="cfd-mesh-meta">24° swept wing</span>
+              </button>
+              <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="rocket">
+                <span class="cfd-mesh-name">NASA Rocket</span>
+                <span class="cfd-mesh-meta">SLS + twin SRBs</span>
               </button>
               <button type="button" class="cfd-mesh-item" aria-pressed="false" data-mesh="ahmed">
                 <span class="cfd-mesh-name">Ahmed Body</span>
@@ -216,6 +221,14 @@
             </div>
 
             <div class="cfd-ctl">
+              <div class="cfd-ctl-row">
+                <label class="cfd-ctl-lbl" for="s-turb-intensity">Inlet Turbulence Ti</label>
+                <span class="cfd-ctl-val tabular-nums" id="v-turb-intensity">1.5%</span>
+              </div>
+              <input type="range" class="cfd-range" id="s-turb-intensity" min="0" max="5" step="0.1" value="1.5" />
+            </div>
+
+            <div class="cfd-ctl">
               <label class="cfd-checkbox-label">
                 <input type="checkbox" id="c-moving-ground" checked /> Moving-Belt Rolling Road Floor
               </label>
@@ -234,11 +247,15 @@
             <div class="cfd-ctl">
               <label class="cfd-ctl-lbl" for="s-grid">Grid Resolution Tier</label>
               <select class="cfd-select" id="s-grid">
-                <option value="48">48-span — Instant Preview</option>
-                <option value="64" selected>64-span — Balanced Interactive</option>
-                <option value="96">96-span — Engineering WebGPU</option>
-                <option value="128">128-span — High-Fidelity WebGPU</option>
-                <option value="160">160-span — Research WebGPU</option>
+                <option value="48">48-span — Instant Preview (~1 MB)</option>
+                <option value="64" selected>64-span — Balanced Interactive (~3 MB)</option>
+                <option value="96">96-span — Engineering WebGPU (~10 MB)</option>
+                <option value="128">128-span — High-Fidelity WebGPU (~24 MB)</option>
+                <option value="160">160-span — Research WebGPU (~48 MB)</option>
+                <option value="192">192-span — NASA Fine WebGPU (~82 MB)</option>
+                <option value="224">224-span — Ultra-Fine WebGPU (~130 MB)</option>
+                <option value="256">256-span — Production Deep WebGPU (~195 MB)</option>
+                <option value="320">320-span — Extreme NASA WebGPU (~380 MB)</option>
               </select>
             </div>
 
@@ -265,11 +282,18 @@
             </div>
 
             <div class="cfd-ctl">
+              <label class="cfd-checkbox-label">
+                <input type="checkbox" id="c-deep-solve" /> Production Deep-Solve (48× GPU batch + multi-hour steady memory)
+              </label>
+              <span class="cfd-ctl-note">Dedicates GPU to high-res Navier-Stokes stepping for multi-flow-through convergence (FT) with low UI overhead.</span>
+            </div>
+
+            <div class="cfd-ctl">
               <div class="cfd-ctl-row">
                 <label class="cfd-ctl-lbl" for="s-steps">Sub-Steps / Frame</label>
                 <span class="cfd-ctl-val tabular-nums" id="v-steps">8</span>
               </div>
-              <input type="range" class="cfd-range" id="s-steps" min="1" max="32" step="1" value="8" />
+              <input type="range" class="cfd-range" id="s-steps" min="1" max="64" step="1" value="8" />
             </div>
 
             <div class="cfd-ctl">
@@ -378,11 +402,20 @@
             </div>
 
             <div class="cfd-ctl">
+              <label class="cfd-ctl-lbl" for="s-stream-style">Streamline Style</label>
+              <select class="cfd-select" id="s-stream-style">
+                <option value="strips" selected>NASA Segmented Strips</option>
+                <option value="ribbons">Flat Twist Ribbons</option>
+                <option value="tubes">Continuous 3D Tubes</option>
+              </select>
+            </div>
+
+            <div class="cfd-ctl">
               <div class="cfd-ctl-row">
                 <label class="cfd-ctl-lbl" for="s-stream-count">Streamline Count</label>
-                <span class="cfd-ctl-val tabular-nums" id="v-stream-count">96</span>
+                <span class="cfd-ctl-val tabular-nums" id="v-stream-count">160</span>
               </div>
-              <input type="range" class="cfd-range" id="s-stream-count" min="24" max="180" step="6" value="96" />
+              <input type="range" class="cfd-range" id="s-stream-count" min="24" max="400" step="8" value="160" />
             </div>
 
             <div class="cfd-ctl">
@@ -457,21 +490,47 @@
           </div>
         </div>
 
-        <!-- Contextual On-Viewport Inspector Dock (Slice Planes, 3D Streamline Rake, Vortex, Surface) -->
+        <!-- Contextual On-Viewport Inspector Dock (Vol Clouds, Slice Planes, 3D Streamline Rake, Vortex, Surface) -->
         <div class="cfd-vp-overlay cfd-inspector-wrap" id="cfd-inspector-wrap">
           <button type="button" class="cfd-inspector-launcher" id="btn-inspector-toggle" aria-expanded="false" aria-controls="cfd-inspector-dock">
-            Slice &amp; Rake Controls
+            Clouds, Slice &amp; Rake Controls
           </button>
 
-          <div class="cfd-inspector-dock" id="cfd-inspector-dock" role="region" aria-label="Interactive flow plane and streamline controls" style="display:none;">
+          <div class="cfd-inspector-dock" id="cfd-inspector-dock" role="region" aria-label="Interactive volumetric clouds, flow plane, and streamline controls" style="display:none;">
             <div class="cfd-insp-header">
               <div class="cfd-insp-tabs" role="tablist" aria-label="Inspector panels">
+                <button type="button" class="cfd-insp-tab" data-insp-tab="clouds" role="tab" aria-selected="false">Vol Clouds</button>
                 <button type="button" class="cfd-insp-tab is-active" data-insp-tab="slice" role="tab" aria-selected="true">Cut Slice</button>
-                <button type="button" class="cfd-insp-tab" data-insp-tab="rake" role="tab" aria-selected="false">Streamline Rake</button>
+                <button type="button" class="cfd-insp-tab" data-insp-tab="rake" role="tab" aria-selected="false">Streamlines</button>
                 <button type="button" class="cfd-insp-tab" data-insp-tab="vortex" role="tab" aria-selected="false">Vortex</button>
                 <button type="button" class="cfd-insp-tab" data-insp-tab="surface" role="tab" aria-selected="false">Surface</button>
               </div>
               <button type="button" class="cfd-insp-close" id="btn-inspector-close" aria-label="Collapse inspector">&times;</button>
+            </div>
+
+            <!-- VOLUMETRIC CLOUDS PANEL -->
+            <div class="cfd-insp-panel" data-insp-panel="clouds">
+              <div class="cfd-insp-group">
+                <label class="sr-only" for="i-vol-mode">Volumetric Cloud Mode</label>
+                <select class="cfd-insp-select" id="i-vol-mode">
+                  <option value="0" selected>Vorticity Plume</option>
+                  <option value="1">Q-Vortex Cores</option>
+                  <option value="2">3D Schlieren |∇ρ|</option>
+                  <option value="3">Wake Smoke Cloud</option>
+                </select>
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp">
+                <label class="cfd-insp-lbl" for="i-vol-density">Density <span class="cfd-insp-val tabular-nums" id="iv-vol-density">1.35×</span></label>
+                <input type="range" class="cfd-insp-range" id="i-vol-density" min="0.2" max="3.0" step="0.05" value="1.35" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-sm">
+                <label class="cfd-insp-lbl" for="i-vol-thresh">Cutoff <span class="cfd-insp-val tabular-nums" id="iv-vol-thresh">16%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-vol-thresh" min="0.04" max="0.55" step="0.01" value="0.16" />
+              </div>
+              <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-sm">
+                <label class="cfd-insp-lbl" for="i-vol-scatter">Shadow <span class="cfd-insp-val tabular-nums" id="iv-vol-scatter">90%</span></label>
+                <input type="range" class="cfd-insp-range" id="i-vol-scatter" min="0" max="1.5" step="0.05" value="0.90" />
+              </div>
             </div>
 
             <!-- SLICE PANEL -->
@@ -513,6 +572,14 @@
             <!-- STREAMLINE RAKE PANEL -->
             <div class="cfd-insp-panel" data-insp-panel="rake">
               <div class="cfd-insp-group">
+                <label class="sr-only" for="i-stream-style">Streamline Style</label>
+                <select class="cfd-insp-select" id="i-stream-style">
+                  <option value="strips" selected>Strips</option>
+                  <option value="ribbons">Ribbons</option>
+                  <option value="tubes">Tubes</option>
+                </select>
+              </div>
+              <div class="cfd-insp-group">
                 <label class="sr-only" for="i-rake-mode">Rake Style</label>
                 <select class="cfd-insp-select" id="i-rake-mode">
                   <option value="body_rake" selected>Body Wrap</option>
@@ -539,9 +606,10 @@
                 <input type="range" class="cfd-insp-range" id="i-rake-spread" min="0.25" max="1.6" step="0.05" value="1" />
               </div>
               <div class="cfd-insp-group cfd-insp-slider-grp cfd-insp-xs">
-                <label class="cfd-insp-lbl" for="i-rake-count">Lines <span class="cfd-insp-val tabular-nums" id="iv-rake-count">96</span></label>
-                <input type="range" class="cfd-insp-range" id="i-rake-count" min="24" max="180" step="6" value="96" />
+                <label class="cfd-insp-lbl" for="i-rake-count">Lines <span class="cfd-insp-val tabular-nums" id="iv-rake-count">160</span></label>
+                <input type="range" class="cfd-insp-range" id="i-rake-count" min="24" max="400" step="8" value="160" />
               </div>
+              <button type="button" class="cfd-insp-action is-active" id="btn-strip-motion" aria-pressed="true" title="Toggle gliding aerodynamic flow along strips">Flow</button>
               <button type="button" class="cfd-insp-action" id="btn-rake-pick" aria-pressed="false" title="Click anywhere on the cut slice or CAD model to drop the streamline cluster there">Pick 3D</button>
               <button type="button" class="cfd-insp-action" id="btn-rake-reset" title="Reset rake to default position">Reset</button>
             </div>
@@ -578,12 +646,13 @@
           </div>
         </div>
 
-        <!-- Composable Multi-Layer Scene Toolbar (clean single-row Ansys control dock) -->
+        <!-- Composable Multi-Layer Scene Toolbar (clean single-row Ansys/NASA control dock) -->
         <div class="cfd-vp-overlay cfd-viz-bar" role="toolbar" aria-label="Composable flow visualization layers">
-          <button type="button" class="cfd-viz-btn is-active" data-layer="surfaceField" aria-pressed="true">Surface Cp</button>
+          <button type="button" class="cfd-viz-btn" data-layer="surfaceField" aria-pressed="false">Surface Cp</button>
+          <button type="button" class="cfd-viz-btn is-active" data-layer="volumeCloud" aria-pressed="true">Vol Clouds</button>
           <button type="button" class="cfd-viz-btn is-active" data-layer="streamtubes" aria-pressed="true">Streamlines</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="flowParticles" aria-pressed="true">Flow Streaks</button>
-          <button type="button" class="cfd-viz-btn is-active" data-layer="vortexIso" aria-pressed="true">Q-Vortex</button>
+          <button type="button" class="cfd-viz-btn" data-layer="flowParticles" aria-pressed="false">Streaks</button>
+          <button type="button" class="cfd-viz-btn" data-layer="vortexIso" aria-pressed="false">Q-Mesh</button>
           <button type="button" class="cfd-viz-btn" data-layer="slice" aria-pressed="false">Cut Slice</button>
           <button type="button" class="cfd-viz-btn is-active" data-layer="sliceLIC" aria-pressed="true">LIC</button>
           <button type="button" class="cfd-viz-btn" data-layer="oilFlow" aria-pressed="false">Oil-Flow</button>

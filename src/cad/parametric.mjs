@@ -977,6 +977,157 @@ export function buildParametricJetWing(opts = {}) {
   };
 }
 
+/**
+ * NASA Heavy Launch Vehicle / Aerospace Rocket (SLS / Ariane-Class CFD Showcase!)
+ * Features a tangent-ogive payload fairing + escape tower spike, stepped interstage,
+ * main liquid core stage, twin flank Solid Rocket Boosters (SRBs) with canted nosecones,
+ * 4 aft swept aerodynamic stabilizer fins, and clustered main engine nozzle bells.
+ */
+export function buildParametricRocket(opts = {}) {
+  const scale = opts.scale || 1.0;
+  const L = 4.20 * scale;
+  const coreR = 0.25 * scale;
+  const x0 = -L * 0.5;
+  const positions = [];
+  const indices = [];
+
+  // 1. Central Core Stage + Stepped Payload Fairing + Tangent-Ogive Nose + Escape Spike
+  const coreSecs = [];
+  const nC = 44;
+  const ringN = 28;
+  for (let s = 0; s <= nC; s++) {
+    const t = s / nC;
+    const x = x0 + t * L;
+    let r = coreR;
+    if (t < 0.08) {
+      // Launch Escape System (LES) aerodynamic nose spike
+      const u = t / 0.08;
+      r = (0.014 + 0.030 * Math.pow(u, 0.7)) * scale;
+    } else if (t < 0.24) {
+      // Smooth tangent-ogive Orion/payload fairing expanding to full fairing diameter
+      const u = (t - 0.08) / 0.16;
+      r = (0.044 + (coreR * 1.14 - 0.044) * Math.sin(u * Math.PI * 0.5)) * scale;
+    } else if (t < 0.34) {
+      // Cylindrical payload fairing shoulder
+      r = coreR * 1.14;
+    } else if (t < 0.40) {
+      // Stepped interstage frustum tapering cleanly into the main LH2/LOX core tank
+      const u = (t - 0.34) / 0.06;
+      r = coreR * (1.14 - 0.14 * smoothstep(0, 1, u));
+    } else if (t < 0.90) {
+      // Main cylindrical core tank
+      r = coreR;
+    } else if (t < 0.96) {
+      // Flared aft engine boat-tail heatshield
+      const u = (t - 0.90) / 0.06;
+      r = coreR * (1.0 + 0.12 * Math.sin(u * Math.PI * 0.5));
+    } else {
+      // Aft thrust-structure bevel
+      const u = (t - 0.96) / 0.04;
+      r = coreR * (1.12 - 0.32 * u);
+    }
+    const ring = [];
+    for (let k = 0; k < ringN; k++) {
+      const a = (k / ringN) * Math.PI * 2;
+      ring.push([x, Math.sin(a) * r, Math.cos(a) * r]);
+    }
+    coreSecs.push(ring);
+  }
+  appendLoftedHullX(coreSecs, positions, indices);
+
+  // 2. Twin Flank Solid Rocket Boosters (SRBs) with NASA-style canted aerodynamic nosecones & aft skirts
+  const srbR = 0.135 * scale;
+  const srbZ = coreR + srbR + 0.045 * scale;
+  const srbStart = x0 + 0.36 * L;
+  const srbEnd = x0 + 1.02 * L;
+  for (const side of [-1, 1]) {
+    const bSecs = [];
+    const nB = 26;
+    for (let s = 0; s <= nB; s++) {
+      const u = s / nB;
+      const x = srbStart + u * (srbEnd - srbStart);
+      let r = srbR;
+      let zBias = 0;
+      if (u < 0.14) {
+        const v = Math.max(0.04, u / 0.14);
+        r = srbR * Math.pow(Math.sin(v * Math.PI * 0.5), 0.78);
+        // Subtle inward aerodynamic cant toward core stage (classic SLS/Shuttle SRB nosecone)
+        zBias = -side * 0.032 * scale * (1 - v);
+      } else if (u > 0.90) {
+        // Flared aft booster nozzle bell skirt
+        const v = (u - 0.90) / 0.10;
+        r = srbR * (1.0 + 0.24 * v);
+      }
+      const ring = [];
+      for (let k = 0; k < 20; k++) {
+        const a = (k / 20) * Math.PI * 2;
+        ring.push([x, Math.sin(a) * r, side * srbZ + zBias + Math.cos(a) * r]);
+      }
+      bSecs.push(ring);
+    }
+    appendLoftedHullX(bSecs, positions, indices);
+
+    // Structural forward & aft booster attach struts
+    appendBox(srbStart + 0.22 * (srbEnd - srbStart), 0, side * (coreR + 0.05 * scale), 0.16 * scale, 0.08 * scale, 0.14 * scale, positions, indices, 0);
+    appendBox(srbStart + 0.80 * (srbEnd - srbStart), 0, side * (coreR + 0.05 * scale), 0.18 * scale, 0.10 * scale, 0.14 * scale, positions, indices, 0);
+  }
+
+  // 3. 4 Swept Stabilizer Aero Fins (Upper/Lower + Outboard Booster Fins) for strong trailing vortices
+  const finX = x0 + 0.84 * L;
+  // Upper & Lower vertical stabilizer fins on core stage
+  for (const dirY of [-1, 1]) {
+    appendBox(finX, dirY * (coreR + 0.18 * scale), 0, 0.52 * scale, 0.40 * scale, 0.042 * scale, positions, indices, dirY > 0 ? -24 : 24);
+  }
+  // Outboard horizontal swept fins on twin SRBs
+  appendAirfoilSpan(
+    {
+      cx: x0 + 0.86 * L, cy: 0, cz: 0,
+      chord: 0.44 * scale, span: (srbZ + srbR + 0.34 * scale) * 2, thickness: 0.10, camber: 0.0,
+      taper: 0.48, sweepDeg: 30, aoaDeg: 0,
+      profileSteps: 14, spanSections: 6
+    },
+    positions,
+    indices
+  );
+
+  // 4. Clustered Quad Main Engine Bells protruding behind core stage
+  for (const dy of [-0.10, 0.10]) {
+    for (const dz of [-0.10, 0.10]) {
+      const eSecs = [];
+      const ex0 = x0 + 0.96 * L;
+      const ex1 = x0 + 1.05 * L;
+      for (let s = 0; s <= 6; s++) {
+        const u = s / 6;
+        const r = (0.045 + 0.042 * Math.pow(u, 0.7)) * scale;
+        const ring = [];
+        for (let k = 0; k < 14; k++) {
+          const a = (k / 14) * Math.PI * 2;
+          ring.push([ex0 + u * (ex1 - ex0), dy * scale + Math.sin(a) * r, dz * scale + Math.cos(a) * r]);
+        }
+        eSecs.push(ring);
+      }
+      appendLoftedHullX(eSecs, positions, indices);
+    }
+  }
+
+  return {
+    positions: new Float32Array(positions),
+    indices: new Uint32Array(indices),
+    meta: {
+      type: 'rocket',
+      label: 'NASA Heavy Launch Rocket',
+      length: L,
+      width: (srbZ + srbR + 0.34 * scale) * 2,
+      height: (coreR + 0.38 * scale) * 2,
+      frontalAreaApprox: 0.48 * scale * scale,
+      charLengthPhys: L,
+      isStreamlined: false,
+      refAreaMode: 'frontal',
+      groundMounted: false
+    }
+  };
+}
+
 export function buildParametricSphere(opts = {}) {
   const radius = Math.max(0.1, opts.radius || 0.6);
   const latBands = opts.latBands || 32;

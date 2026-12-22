@@ -34,7 +34,7 @@ const _ks = new Float32Array(27);
 const _ix = new Float32Array(27);
 const _iy = new Float32Array(27);
 
-export function collideCumulant27(f, rho, ux, uy, uz, w1) {
+export function collideCumulant27(f, rho, ux, uy, uz, w1, w3 = 1.35) {
   const invRho = 1.0 / (rho > 1e-6 ? rho : 1e-6);
 
   // Pass 1: Z-axis 1D central moments
@@ -93,6 +93,16 @@ export function collideCumulant27(f, rho, ux, uy, uz, w1) {
   _ks[0] = rho;
   _ks[2] = s200; _ks[6] = s020; _ks[18] = s002;
   _ks[4] = s110; _ks[10] = s101; _ks[12] = s011;
+
+  // Geier Parameterized 3rd-order cumulant relaxation (cuts O(dx^4) hyperviscosity!)
+  const om3 = 1.0 - Math.max(1.0, Math.min(1.65, w3));
+  _ks[5] = om3 * _k[5];
+  _ks[7] = om3 * _k[7];
+  _ks[11] = om3 * _k[11];
+  _ks[13] = om3 * _k[13];
+  _ks[15] = om3 * _k[15];
+  _ks[19] = om3 * _k[19];
+  _ks[21] = om3 * _k[21];
 
   // Reconstruct factorized 4th-order & 6th-order central moments (full Galilean invariance)
   _ks[8] = (s200 * s020 + 2.0 * s110 * s110) * invRho;
@@ -478,6 +488,8 @@ export class CPULBMSolverV3 {
     const useRrBgk = model === 'rr_bgk_wale';
     const movingGround = !!this.config.movingGround;
     const abl = !!this.config.ablProfile;
+    const turbIntensity = Math.max(0, Math.min(0.08, this.config.turbIntensity ?? 0));
+    const w3Cumulant = Math.max(1.0, Math.min(1.65, this.config.w3Cumulant ?? 1.35));
     const nu0 = this.scaling.nuLattice;
     const gVx = movingGround ? uVec[0] * ramp : 0;
     const gVz = movingGround ? uVec[2] * ramp : 0;
@@ -580,6 +592,29 @@ export class CPULBMSolverV3 {
             const ablScale = abl ? Math.max(0.35, Math.min(1.15, Math.pow(((y + 0.5) / ny) * 2.0, 0.18))) : 1.0;
             const sc = ramp * ablScale;
             ux = uVec[0] * sc; uy = uVec[1] * sc; uz = uVec[2] * sc;
+            if (turbIntensity > 0.0001) {
+              const uMag = Math.max(0.01, Math.hypot(ux, uy, uz));
+              const yn = y / Math.max(1, ny - 1);
+              const zn = inletFace >= 2 ? (x / Math.max(1, nx - 1)) : (z / Math.max(1, nz - 1));
+              const envAmp = turbIntensity * uMag * Math.sin(yn * Math.PI) * Math.sin(zn * Math.PI);
+              const t = this.stepCount * 0.055;
+              const p1 = 6.283185 * (1.0 * yn + 1.3 * zn) - 0.85 * t + 0.7;
+              const p2 = 6.283185 * (2.1 * yn - 1.7 * zn) - 1.37 * t + 2.1;
+              const p3 = 6.283185 * (3.3 * yn + 2.6 * zn) - 2.11 * t + 3.8;
+              const p4 = 6.283185 * (-1.5 * yn + 2.9 * zn) - 1.73 * t + 4.9;
+              const dStream = 0.40 * (Math.sin(p1) + 0.7 * Math.cos(p2) + 0.5 * Math.sin(p3) - 0.4 * Math.cos(p4));
+              const dVert = 0.48 * (Math.cos(p1 + 1.1) - 0.75 * Math.sin(p2 + 0.4) + 0.55 * Math.cos(p3 + 2.3) + 0.45 * Math.sin(p4));
+              const dLat = 0.48 * (Math.sin(p1 + 2.4) + 0.7 * Math.cos(p2 + 1.7) - 0.5 * Math.sin(p3 + 0.9) + 0.5 * Math.cos(p4 + 1.5));
+              if (inletFace < 2) {
+                ux = Math.max(-0.20, Math.min(0.20, ux + envAmp * dStream));
+                uy = Math.max(-0.18, Math.min(0.18, uy + envAmp * dVert));
+                uz = Math.max(-0.18, Math.min(0.18, uz + envAmp * dLat));
+              } else {
+                uz = Math.max(-0.20, Math.min(0.20, uz + envAmp * dStream));
+                uy = Math.max(-0.18, Math.min(0.18, uy + envAmp * dVert));
+                ux = Math.max(-0.18, Math.min(0.18, ux + envAmp * dLat));
+              }
+            }
             const nxIn = inletFace === 0 ? x + 1 : (inletFace === 1 ? x - 1 : x);
             const nzIn = inletFace === 2 ? z + 1 : (inletFace === 3 ? z - 1 : z);
             const nbrIdx = nxIn + y * sy + nzIn * sz;
@@ -660,7 +695,7 @@ export class CPULBMSolverV3 {
               fLoc[q] = feq + (1.0 - w1) * (fLoc[q] - feq);
             }
           } else {
-            collideCumulant27(fLoc, rho, ux, uy, uz, w1);
+            collideCumulant27(fLoc, rho, ux, uy, uz, w1, w3Cumulant);
           }
 
           for (let q = 0; q < Q27; q++) {

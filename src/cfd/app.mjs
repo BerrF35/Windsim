@@ -22,6 +22,7 @@ import {
   buildParametricDrivAer,
   buildParametricFormulaCar,
   buildParametricJetWing,
+  buildParametricRocket,
   buildParametricSphere,
   buildParametricCylinder,
   buildParametricCube
@@ -31,6 +32,7 @@ import { voxelizeWithBouzidi, buildNestedAmrBox } from '../cad/bvh-voxelizer.mjs
 import { WindTunnelStage, buildWindTunnelStudioEnv } from './viz/wind-tunnel-stage.mjs';
 import { createSpecimenPBRMaterial, createSurfaceFieldMaterial } from './viz/materials.mjs';
 import { SliceLICVisualizer } from './viz/slice-lic.mjs';
+import { VolumeCloudVisualizer } from './viz/volume-clouds.mjs';
 import { VortexIsosurfaceVisualizer } from './viz/marching-cubes.mjs';
 import { StreamtubeVisualizer } from './viz/streamtubes.mjs';
 import { FlowStreakParticles } from './viz/flow-particles.mjs';
@@ -58,6 +60,24 @@ import '../shared/utils.js';
 import '../shared/page-transition.js';
 
 const PRESET_CASES = {
+  rocket_sls: {
+    label: 'NASA Heavy Launch Rocket (Volumetric Aero)',
+    desc: 'Heavy-lift launch vehicle with ogive fairing, twin flank SRBs, and swept stabilizer fins at 65 m/s (4° AoA) with volumetric vorticity clouds and aero strips.',
+    meshType: 'rocket',
+    aoaDeg: 4,
+    yawDeg: 0,
+    domain: [11.5, 4.8, 4.8],
+    uPhysical: 65,
+    fluid: 'air',
+    inletDir: '+x',
+    movingGround: false,
+    groundMounted: false,
+    turbulenceModel: 'cumulant_wale_wmles',
+    gridTier: 128,
+    targetIter: 800,
+    materialPreset: 'aluminum',
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
+  },
   drivaer_fastback: {
     label: 'GT Aero Fastback (Automotive Wind Tunnel)',
     desc: 'Sculpted GT fastback with front splitter, Venturi diffuser, and swan-neck rear wing on a rolling road at 42 m/s (Re ~ 1.0×10⁷).',
@@ -74,7 +94,7 @@ const PRESET_CASES = {
     gridTier: 128,
     targetIter: 600,
     materialPreset: 'clearcoat',
-    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   f1_car: {
     label: 'Formula Aero Race Car (F1 Wind Tunnel)',
@@ -92,7 +112,7 @@ const PRESET_CASES = {
     gridTier: 128,
     targetIter: 600,
     materialPreset: 'crimson',
-    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   jet_wing: {
     label: 'Swept Jet Aircraft (Transonic Wing)',
@@ -110,7 +130,7 @@ const PRESET_CASES = {
     gridTier: 128,
     targetIter: 600,
     materialPreset: 'aluminum',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   naca_0012: {
     label: 'NACA 0012 Airfoil (8° AoA, NASA TMR)',
@@ -129,7 +149,7 @@ const PRESET_CASES = {
     gridTier: 96,
     targetIter: 600,
     materialPreset: 'aluminum',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, volumeCloud: false, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   ahmed_25: {
     label: 'Ahmed Body 25° Slant (ERCOFTAC Rolling Road)',
@@ -148,7 +168,7 @@ const PRESET_CASES = {
     gridTier: 96,
     targetIter: 640,
     materialPreset: 'clay',
-    defaultLayers: { surfaceField: true, oilFlow: true, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: true, oilFlow: true, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   ahmed_35: {
     label: 'Ahmed Body 35° Slant (Separated Wake)',
@@ -167,7 +187,7 @@ const PRESET_CASES = {
     gridTier: 96,
     targetIter: 640,
     materialPreset: 'clearcoat',
-    defaultLayers: { surfaceField: true, oilFlow: true, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: true, oilFlow: true, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   sphere_achenbach: {
     label: 'Smooth Sphere (Achenbach High-Re)',
@@ -185,7 +205,7 @@ const PRESET_CASES = {
     gridTier: 96,
     targetIter: 600,
     materialPreset: 'clay',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: true, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   cylinder_williamson: {
     label: 'Circular Cylinder (Williamson Kármán Wake)',
@@ -203,7 +223,7 @@ const PRESET_CASES = {
     gridTier: 96,
     targetIter: 750,
     materialPreset: 'aluminum',
-    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: false, oilFlow: false, slice: true, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   },
   cube_bluff: {
     label: 'Sharp Bluff Cube (Architecture ABL)',
@@ -222,7 +242,7 @@ const PRESET_CASES = {
     gridTier: 96,
     targetIter: 650,
     materialPreset: 'clay',
-    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, vortexIso: true, streamtubes: true, flowParticles: true, sliceVectors: false }
+    defaultLayers: { surfaceField: true, oilFlow: false, slice: false, sliceLIC: true, volumeCloud: true, vortexIso: false, streamtubes: true, flowParticles: false, sliceVectors: false }
   }
 };
 
@@ -265,6 +285,7 @@ class WindSimCFDV3 {
       inflowYawDeg: 0,
       inflowPitchDeg: 0,
       fluidKey: 'air',
+      turbIntensityPct: 1.5,
       movingGround: true,
       ablProfile: false,
 
@@ -272,6 +293,7 @@ class WindSimCFDV3 {
       turbulenceModel: 'cumulant_wale_wmles',
       amrEnabled: false,
       continuousMode: true,
+      deepSolveMode: false,
       stepsPerFrame: 8,
       targetIter: 600,
       renderQuality: 'ultra',
@@ -286,10 +308,11 @@ class WindSimCFDV3 {
         sliceLIC: true,
         sliceIsolines: true,
         sliceVectors: false,
-        vortexIso: true,
+        volumeCloud: true,
+        vortexIso: false,
         streamtubes: true,
-        flowParticles: true,
-        smokeAnimate: false,
+        flowParticles: false,
+        smokeAnimate: true,
         tunnelStage: true,
         gizmo: false,
         deltaCpMode: false
@@ -303,10 +326,15 @@ class WindSimCFDV3 {
       sliceObliqueDeg: 0,
       sliceOpacity: 0.88,
       sliceDragMode: false,
+      volumeMode: 0,        // 0=Vorticity Plume, 1=Q-Vortex, 2=3D Schlieren, 3=Wake Smoke
+      volumeDensity: 1.35,
+      volumeThreshold: 0.16,
+      volumeScatter: 0.90,
       vortexMode: 'q_criterion',
       vortexThreshold: 0.18,
+      streamStyle: 'strips', // 'strips' | 'ribbons' | 'tubes'
       streamRake: 'body_rake',
-      streamSeeds: 96,
+      streamSeeds: 160,
       rakeX: 0.0,
       rakeY: 0.0,
       rakeZ: 0.0,
@@ -352,6 +380,7 @@ class WindSimCFDV3 {
     this.pbrMat = null;
     this.surfaceFieldMat = null;
     this.sliceViz = null;
+    this.volumeViz = null;
     this.vortexViz = null;
     this.streamViz = null;
     this.particleViz = null;
@@ -506,6 +535,8 @@ class WindSimCFDV3 {
     this.surfaceFieldMat = createSurfaceFieldMaterial(this.state.surfaceColormap);
     this.sliceViz = new SliceLICVisualizer(this.scene);
     this.sliceViz.setColormap(this.state.sliceColormap);
+    this.volumeViz = new VolumeCloudVisualizer(this.pipeline);
+    this.volumeViz.setColormap(this.state.sliceColormap);
     this.vortexViz = new VortexIsosurfaceVisualizer(this.scene);
     this.streamViz = new StreamtubeVisualizer(this.scene);
     this.particleViz = new FlowStreakParticles(this.scene, 1800);
@@ -617,6 +648,9 @@ class WindSimCFDV3 {
     }
     if (this.state.meshType === 'jet') {
       return buildParametricJetWing({ scale: 1.0 });
+    }
+    if (this.state.meshType === 'rocket') {
+      return buildParametricRocket({ scale: 1.0 });
     }
     if (this.state.meshType === 'cylinder') {
       return buildParametricCylinder({ radius: 0.45, height: 2.4, axis: 'z' });
@@ -810,6 +844,8 @@ class WindSimCFDV3 {
       inletDir: this.state.inletDir,
       inflowYawDeg: this.state.inflowYawDeg,
       inflowPitchDeg: this.state.inflowPitchDeg,
+      turbIntensity: this.state.turbIntensityPct / 100,
+      w3Cumulant: 1.35,
       movingGround: this.state.movingGround,
       ablProfile: this.state.ablProfile,
       turbulenceModel: this.state.turbulenceModel,
@@ -831,6 +867,7 @@ class WindSimCFDV3 {
     // Bind domain metadata to all GPU visualizers
     const [nx, ny, nz] = this.voxelResult.res;
     this.sliceViz.setDomain(this.state.domain, this.voxelResult.origin);
+    if (this.volumeViz) this.volumeViz.setDomain(this.state.domain, this.voxelResult.origin, this.voxelResult.res);
     this.surfaceFieldMat.uniforms.uOrigin.value.set(...this.voxelResult.origin);
     this.surfaceFieldMat.uniforms.uDomainSize.value.set(...this.state.domain);
     this.surfaceFieldMat.uniforms.uDx.value = this.voxelResult.dx;
@@ -910,6 +947,10 @@ class WindSimCFDV3 {
     }
 
     this.sliceViz.setTextures(this.macroTex3D, this.derivedTex3D, this.maskTex3D);
+    if (this.volumeViz) {
+      this.volumeViz.setTextures(this.macroTex3D, this.derivedTex3D, this.maskTex3D);
+      this.volumeViz.updateFieldScales(macro, derived, this.voxelResult.mask, this.voxelResult.res);
+    }
     this.surfaceFieldMat.uniforms.uMacroTex.value = this.macroTex3D;
     this.surfaceFieldMat.uniforms.uDerivedTex.value = this.derivedTex3D;
     this.surfaceFieldMat.uniforms.uHasField.value = 1.0;
@@ -978,6 +1019,17 @@ class WindSimCFDV3 {
       );
     }
 
+    if (this.volumeViz) {
+      this.volumeViz.setConfig({
+        visible: L.volumeCloud,
+        mode: this.state.volumeMode,
+        density: this.state.volumeDensity,
+        threshold: this.state.volumeThreshold,
+        scatter: this.state.volumeScatter,
+        quality: this.state.renderQuality
+      });
+    }
+
     this.vortexViz.setConfig({
       visible: L.vortexIso,
       mode: this.state.vortexMode,
@@ -987,6 +1039,7 @@ class WindSimCFDV3 {
 
     this.streamViz.setConfig({
       visible: L.streamtubes,
+      streamStyle: this.state.streamStyle,
       rakeMode: this.state.streamRake,
       seedCount: this.state.streamSeeds,
       rakeX: this.state.rakeX,
@@ -1079,6 +1132,8 @@ class WindSimCFDV3 {
     setVal('s-surface-field', this.state.surfaceFieldMode);
     setVal('i-surface-field', this.state.surfaceFieldMode);
 
+    setVal('s-stream-style', this.state.streamStyle);
+    setVal('i-stream-style', this.state.streamStyle);
     setVal('s-stream-rake', this.state.streamRake);
     setVal('i-rake-mode', this.state.streamRake);
     setVal('i-rake-x', this.state.rakeX);
@@ -1093,6 +1148,20 @@ class WindSimCFDV3 {
     setTxt('v-stream-count', String(this.state.streamSeeds));
     setVal('i-rake-count', this.state.streamSeeds);
     setTxt('iv-rake-count', String(this.state.streamSeeds));
+
+    setVal('i-vol-mode', this.state.volumeMode);
+    setVal('i-vol-density', this.state.volumeDensity);
+    setTxt('iv-vol-density', `${this.state.volumeDensity.toFixed(2)}×`);
+    setVal('i-vol-thresh', this.state.volumeThreshold);
+    setTxt('iv-vol-thresh', `${Math.round(this.state.volumeThreshold * 100)}%`);
+    setVal('i-vol-scatter', this.state.volumeScatter);
+    setTxt('iv-vol-scatter', `${Math.round(this.state.volumeScatter * 100)}%`);
+
+    const motionBtn = $('btn-strip-motion');
+    if (motionBtn) {
+      motionBtn.classList.toggle('is-active', !!this.state.layers.smokeAnimate);
+      motionBtn.setAttribute('aria-pressed', this.state.layers.smokeAnimate ? 'true' : 'false');
+    }
 
     setVal('s-vortex-mode', this.state.vortexMode);
     setVal('i-vortex-mode', this.state.vortexMode);
@@ -1126,7 +1195,7 @@ class WindSimCFDV3 {
   _updateLegend() {
     const leg = $('vp-legend');
     if (!leg) return;
-    const show = this.state.layers.slice || this.state.layers.surfaceField || this.state.layers.deltaCpMode || this.state.layers.streamtubes || this.state.layers.flowParticles;
+    const show = this.state.layers.slice || this.state.layers.surfaceField || this.state.layers.deltaCpMode || this.state.layers.streamtubes || this.state.layers.flowParticles || this.state.layers.volumeCloud;
     leg.style.display = show ? 'block' : 'none';
     if (!show) return;
 
@@ -1186,10 +1255,11 @@ class WindSimCFDV3 {
       this.particleViz.updateField(snap.macro, this.voxelResult.mask, this.voxelResult, this.solverInfo.scaling, this.state.inletDir);
     }
 
-    // Time-gate heavy CPU geometry rebuilds (RK4 Streamlines + Marching Tetrahedra Q-Vortex)
-    // in Continuous Live Mode so full visual quality stays crisp at locked 60–165 FPS with zero stutter!
+    // Time-gate heavy CPU geometry rebuilds (RK4 Streamlines + Marching Tetrahedra Q-Vortex):
+    // In Production Deep-Solve mode, give >95% of GPU/CPU to physics (rebuild meshes every 1.5s),
+    // while keeping Interactive Live Mode snappy (220ms) so unsteady turbulent wakes visibly evolve!
     const nowMs = performance.now();
-    const minCadenceMs = this.state.iteration < 400 ? 180 : 420;
+    const minCadenceMs = this.state.deepSolveMode ? 1500 : 220;
     const doHeavy = forceHeavyRebuild || (nowMs - this._lastMeshRebuildMs >= minCadenceMs);
 
     if (doHeavy) {
@@ -1252,21 +1322,28 @@ class WindSimCFDV3 {
       ? `Converged (${t.windowStats.cdMean.toFixed(3)} ± ${t.windowStats.cdStd.toFixed(3)})`
       : `Transient (σ=${t.windowStats.cdStd.toFixed(3)})`);
 
-    // Status bar & viewport progress (Live ∞ Continuous vs Fixed Target Iter)
-    if (this.state.continuousMode) {
-      const rampPct = Math.min(100, (t.iteration / 400) * 100);
+    // Status bar & viewport progress (Live ∞ Continuous / Production Deep-Solve vs Fixed Target Iter)
+    const flowAxisLen = (this.state.inletDir === '+z' || this.state.inletDir === '-z')
+      ? (this.voxelResult?.res?.[2] || 64)
+      : (this.voxelResult?.res?.[0] || 64);
+    const flowThroughs = (t.iteration * sc.uLattice) / Math.max(1, flowAxisLen);
+    if (this.state.continuousMode || this.state.deepSolveMode) {
+      const rampPct = Math.min(100, (flowThroughs / 3.0) * 100);
       if ($('vp-progress-bar')) $('vp-progress-bar').style.width = `${rampPct.toFixed(1)}%`;
-      if ($('vp-progress-text')) $('vp-progress-text').textContent = `LIVE ∞ · iter ${t.iteration.toLocaleString()} (${t.mlups.toFixed(1)} MLUPS)`;
+      const modeTag = this.state.deepSolveMode ? 'DEEP ∞' : 'LIVE ∞';
+      if ($('vp-progress-text')) {
+        $('vp-progress-text').textContent = `${modeTag} · iter ${t.iteration.toLocaleString()} (${flowThroughs.toFixed(2)} FT · ${t.mlups.toFixed(0)} MLUPS)`;
+      }
     } else {
       const pct = Math.min(100, (t.iteration / Math.max(1, this.state.targetIter)) * 100);
       if ($('vp-progress-bar')) $('vp-progress-bar').style.width = `${pct.toFixed(1)}%`;
-      if ($('vp-progress-text')) $('vp-progress-text').textContent = `${t.iteration} / ${this.state.targetIter} iter (${t.mlups.toFixed(1)} MLUPS)`;
+      if ($('vp-progress-text')) $('vp-progress-text').textContent = `${t.iteration} / ${this.state.targetIter} iter (${flowThroughs.toFixed(2)} FT · ${t.mlups.toFixed(0)} MLUPS)`;
     }
     set('sb-iter', String(t.iteration));
     set('sb-mlups', `${t.mlups.toFixed(1)} MLUPS`);
     set('sb-re', sc.reActual.toExponential(2));
     set('vp-workflow', this.state.running
-      ? (this.state.continuousMode ? `Live ∞ @ ${t.mlups.toFixed(0)} MLUPS` : `Solving @ ${t.mlups.toFixed(0)} MLUPS`)
+      ? (this.state.deepSolveMode ? `Deep-Solve @ ${t.mlups.toFixed(0)} MLUPS` : (this.state.continuousMode ? `Live ∞ @ ${t.mlups.toFixed(0)} MLUPS` : `Solving @ ${t.mlups.toFixed(0)} MLUPS`))
       : 'Paused — Ready to inspect');
 
     this._redrawActiveChart();
@@ -1289,13 +1366,17 @@ class WindSimCFDV3 {
     const myEpoch = this._solverEpoch;
     this.state.stepping = true;
     try {
-      const res = await this.router.step(this.state.stepsPerFrame);
+      const batchSteps = this.state.deepSolveMode
+        ? (this.hardware?.webgpuSupported ? Math.max(48, this.state.stepsPerFrame) : Math.max(8, this.state.stepsPerFrame))
+        : this.state.stepsPerFrame;
+      const res = await this.router.step(batchSteps);
       if (!res || myEpoch !== this._solverEpoch) return;
       this.state.iteration = res.iteration;
       this.state.mlups = res.mlups;
 
-      const wantFullFields = (this.state.iteration % (this.state.stepsPerFrame * 2) === 0) ||
-        (!this.state.continuousMode && this.state.iteration >= this.state.targetIter) ||
+      const readStride = this.state.deepSolveMode ? Math.max(128, batchSteps * 3) : (batchSteps * 2);
+      const wantFullFields = (this.state.iteration % readStride < batchSteps) ||
+        (!this.state.continuousMode && !this.state.deepSolveMode && this.state.iteration >= this.state.targetIter) ||
         !this.lastSnapshot;
       const snap = await this.router.readSnapshot(wantFullFields);
       if (myEpoch !== this._solverEpoch) return;
@@ -1312,7 +1393,7 @@ class WindSimCFDV3 {
         this._updateTelemetryDOM(telem);
       }
 
-      if (!this.state.continuousMode && this.state.iteration >= this.state.targetIter) {
+      if (!this.state.continuousMode && !this.state.deepSolveMode && this.state.iteration >= this.state.targetIter) {
         this.state.running = false;
         this.setStatus('Converged', 'ready');
         this._syncPauseBtn();
@@ -1759,6 +1840,8 @@ class WindSimCFDV3 {
     setTxt('v-ride-height', `${(this.state.rideHeightM * 1000).toFixed(0)} mm`);
     setVal('s-phys-speed', this.state.uPhysical);
     setTxt('v-phys-speed', `${this.state.uPhysical.toFixed(1)} m/s`);
+    setVal('s-turb-intensity', this.state.turbIntensityPct);
+    setTxt('v-turb-intensity', `${this.state.turbIntensityPct.toFixed(1)}%`);
     setVal('s-fluid', this.state.fluidKey);
     setVal('s-inlet-dir', this.state.inletDir);
     setVal('s-grid', this.state.gridTier);
@@ -1775,7 +1858,8 @@ class WindSimCFDV3 {
     chk('c-abl-profile', this.state.ablProfile);
     chk('c-amr-enable', this.state.amrEnabled);
     chk('c-continuous-mode', this.state.continuousMode);
-    if ($('s-target-iter')) $('s-target-iter').disabled = !!this.state.continuousMode;
+    chk('c-deep-solve', this.state.deepSolveMode);
+    if ($('s-target-iter')) $('s-target-iter').disabled = !!(this.state.continuousMode || this.state.deepSolveMode);
 
     document.querySelectorAll('.cfd-mesh-item').forEach((b) => {
       const act = b.dataset.mesh === this.state.meshType;
@@ -1800,6 +1884,7 @@ class WindSimCFDV3 {
   _clearStaleFlowViz() {
     this.lastSnapshot = null;
     if (this.sliceViz) this.sliceViz.setTextures(null, null, null);
+    if (this.volumeViz) this.volumeViz.setTextures(null, null, null);
     if (this.surfaceFieldMat) this.surfaceFieldMat.uniforms.uHasField.value = 0.0;
     if (this.specimenMesh) this.specimenMesh.material = this.pbrMat;
     if (this.vortexViz && this.vortexViz.mesh) this.vortexViz.mesh.visible = false;
@@ -1857,7 +1942,7 @@ class WindSimCFDV3 {
       this.setStatus('Paused', 'ready');
     } else {
       // In fixed-iteration mode, if solver already reached targetIter, extend by +500 so Resume continues seamlessly!
-      if (!this.state.continuousMode && this.state.iteration >= this.state.targetIter) {
+      if (!this.state.continuousMode && !this.state.deepSolveMode && this.state.iteration >= this.state.targetIter) {
         this.state.targetIter += 500;
         if ($('s-target-iter')) $('s-target-iter').value = String(this.state.targetIter);
         if ($('v-target-iter')) $('v-target-iter').textContent = String(this.state.targetIter);
@@ -1947,6 +2032,7 @@ class WindSimCFDV3 {
       drivaer: 'drivaer_fastback',
       f1: 'f1_car',
       jet: 'jet_wing',
+      rocket: 'rocket_sls',
       ahmed: 'ahmed_25',
       airfoil: 'naca_0012',
       sphere: 'sphere_achenbach',
@@ -2065,6 +2151,11 @@ class WindSimCFDV3 {
       if ($('v-phys-speed')) $('v-phys-speed').textContent = `${this.state.uPhysical.toFixed(1)} m/s`;
       this._invalidateActiveSolver('Updating airspeed…', 300);
     });
+    $('s-turb-intensity')?.addEventListener('input', (e) => {
+      this.state.turbIntensityPct = parseFloat(e.target.value);
+      if ($('v-turb-intensity')) $('v-turb-intensity').textContent = `${this.state.turbIntensityPct.toFixed(1)}%`;
+      this._invalidateActiveSolver('Updating inlet turbulence…', 260);
+    });
     $('s-fluid')?.addEventListener('change', (e) => {
       this.state.fluidKey = e.target.value;
       this._invalidateActiveSolver('Updating fluid…', 180);
@@ -2097,13 +2188,26 @@ class WindSimCFDV3 {
     });
     $('c-continuous-mode')?.addEventListener('change', (e) => {
       this.state.continuousMode = e.target.checked;
-      if ($('s-target-iter')) $('s-target-iter').disabled = !!this.state.continuousMode;
+      if ($('s-target-iter')) $('s-target-iter').disabled = !!(this.state.continuousMode || this.state.deepSolveMode);
       if (this.state.continuousMode && this.solverInfo && !this.state.running && this.state.iteration >= this.state.targetIter) {
         this.state.running = true;
         this.setStatus('Live Solving', 'running');
         this._syncPauseBtn();
       } else if (this.state.running) {
-        this.setStatus(this.state.continuousMode ? 'Live Solving' : 'Solving', 'running');
+        this.setStatus(this.state.deepSolveMode ? 'Deep Solving' : (this.state.continuousMode ? 'Live Solving' : 'Solving'), 'running');
+      }
+      if (this.telemetry.latest) this._updateTelemetryDOM(this.telemetry.latest);
+    });
+    $('c-deep-solve')?.addEventListener('change', (e) => {
+      this.state.deepSolveMode = e.target.checked;
+      if (this.state.deepSolveMode) {
+        this.state.continuousMode = true;
+        if ($('c-continuous-mode')) $('c-continuous-mode').checked = true;
+        toast('Production Deep-Solve active — maximum GPU throughput with fixed memory', 'ok');
+      }
+      if ($('s-target-iter')) $('s-target-iter').disabled = !!(this.state.continuousMode || this.state.deepSolveMode);
+      if (this.state.running) {
+        this.setStatus(this.state.deepSolveMode ? 'Deep Solving' : 'Live Solving', 'running');
       }
       if (this.telemetry.latest) this._updateTelemetryDOM(this.telemetry.latest);
     });
@@ -2124,6 +2228,7 @@ class WindSimCFDV3 {
     $('s-quality')?.addEventListener('change', (e) => {
       this.state.renderQuality = e.target.value;
       if (this.pipeline) this.pipeline.setQuality(this.state.renderQuality);
+      this._syncLayerVisibility();
     });
 
     // Composable Multi-Layer Viewport Toolbar
@@ -2132,15 +2237,18 @@ class WindSimCFDV3 {
         const k = btn.dataset.layer;
         this.state.layers[k] = !this.state.layers[k];
         if (k === 'surfaceField' && this.state.layers.surfaceField) this.state.layers.deltaCpMode = false;
-        // Contextual auto-open: turning Cut Slice ON immediately reveals the plane/offset/drag inspector!
+        // Contextual auto-open: turning Cut Slice or Vol Clouds ON immediately reveals its controls!
         if (k === 'slice' && this.state.layers.slice) {
           this.state.inspectorOpen = true;
           this.state.inspectorTab = 'slice';
         } else if (k === 'slice' && !this.state.layers.slice) {
           this.state.sliceDragMode = false;
+        } else if (k === 'volumeCloud' && this.state.layers.volumeCloud) {
+          this.state.inspectorOpen = true;
+          this.state.inspectorTab = 'clouds';
         }
         this._syncLayerVisibility();
-        if (k === 'vortexIso' || k === 'streamtubes' || k === 'sliceVectors' || k === 'flowParticles') {
+        if (k === 'vortexIso' || k === 'streamtubes' || k === 'sliceVectors' || k === 'flowParticles' || k === 'volumeCloud') {
           this._refreshDerivedVisualizations(true);
         }
       });
@@ -2149,7 +2257,9 @@ class WindSimCFDV3 {
     // Contextual On-Viewport Inspector Dock Controls
     $('btn-inspector-toggle')?.addEventListener('click', () => {
       this.state.inspectorOpen = true;
-      if (!this.state.layers.slice && this.state.layers.streamtubes && this.state.inspectorTab === 'slice') {
+      if (!this.state.layers.slice && this.state.layers.volumeCloud && this.state.inspectorTab === 'slice') {
+        this.state.inspectorTab = 'clouds';
+      } else if (!this.state.layers.slice && this.state.layers.streamtubes && this.state.inspectorTab === 'slice') {
         this.state.inspectorTab = 'rake';
       }
       this._syncLayerVisibility();
@@ -2164,7 +2274,9 @@ class WindSimCFDV3 {
       tabBtn.addEventListener('click', () => {
         const tab = tabBtn.dataset.inspTab;
         this.state.inspectorTab = tab;
-        if (tab === 'slice' && !this.state.layers.slice) {
+        if (tab === 'clouds' && !this.state.layers.volumeCloud) {
+          this.state.layers.volumeCloud = true;
+        } else if (tab === 'slice' && !this.state.layers.slice) {
           this.state.layers.slice = true;
         } else if (tab === 'rake' && !this.state.layers.streamtubes) {
           this.state.layers.streamtubes = true;
@@ -2177,6 +2289,28 @@ class WindSimCFDV3 {
         }
         this._syncLayerVisibility();
       });
+    });
+
+    // Volumetric Cloud Inspector Controls
+    $('i-vol-mode')?.addEventListener('change', (e) => {
+      this.state.volumeMode = parseInt(e.target.value, 10);
+      this.state.layers.volumeCloud = true;
+      this._syncLayerVisibility();
+    });
+    $('i-vol-density')?.addEventListener('input', (e) => {
+      this.state.volumeDensity = parseFloat(e.target.value);
+      this.state.layers.volumeCloud = true;
+      this._syncLayerVisibility();
+    });
+    $('i-vol-thresh')?.addEventListener('input', (e) => {
+      this.state.volumeThreshold = parseFloat(e.target.value);
+      this.state.layers.volumeCloud = true;
+      this._syncLayerVisibility();
+    });
+    $('i-vol-scatter')?.addEventListener('input', (e) => {
+      this.state.volumeScatter = parseFloat(e.target.value);
+      this.state.layers.volumeCloud = true;
+      this._syncLayerVisibility();
     });
 
     // Visualization settings (synchronized across BOTH sidebar and floating Inspector Dock!)
@@ -2199,6 +2333,7 @@ class WindSimCFDV3 {
     $('s-colormap')?.addEventListener('change', (e) => {
       this.state.sliceColormap = e.target.value;
       this.sliceViz.setColormap(this.state.sliceColormap);
+      if (this.volumeViz) this.volumeViz.setColormap(this.state.sliceColormap);
       this._syncLayerVisibility();
       this._refreshDerivedVisualizations(true);
     });
@@ -2269,6 +2404,20 @@ class WindSimCFDV3 {
     $('s-vortex-thresh')?.addEventListener('input', (e) => setVortexThresh(e.target.value));
     $('i-vortex-thresh')?.addEventListener('input', (e) => setVortexThresh(e.target.value));
 
+    const setStreamStyle = (val) => {
+      this.state.streamStyle = val;
+      this.state.layers.streamtubes = true;
+      this._syncLayerVisibility();
+      this._refreshDerivedVisualizations(true);
+    };
+    $('s-stream-style')?.addEventListener('change', (e) => setStreamStyle(e.target.value));
+    $('i-stream-style')?.addEventListener('change', (e) => setStreamStyle(e.target.value));
+
+    $('btn-strip-motion')?.addEventListener('click', () => {
+      this.state.layers.smokeAnimate = !this.state.layers.smokeAnimate;
+      this._syncLayerVisibility();
+    });
+
     const setStreamRake = (val) => {
       this.state.streamRake = val;
       this.state.layers.streamtubes = true;
@@ -2307,7 +2456,7 @@ class WindSimCFDV3 {
       this.state.rakeY = 0.0;
       this.state.rakeZ = 0.0;
       this.state.rakeSpread = 1.0;
-      this.state.streamSeeds = 96;
+      this.state.streamSeeds = 160;
       this.state.streamRake = 'body_rake';
       this.state.rakePickMode = false;
       updateRakeNow();

@@ -1457,7 +1457,7 @@ dialog.cfd-modal::backdrop {
 
 .cfd-viz-bar .cfd-viz-btn {
   height: 30px;
-  padding: 0 7px;
+  padding: 0 6.5px;
   font-size: 11px;
   color: rgba(226, 232, 240, 0.82);
 }

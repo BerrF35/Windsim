@@ -196,6 +196,8 @@ export function createRenderPipeline(renderer, scene, camera, options = {}) {
   gtaoPass.uniforms.uResolution.value.set(pw, ph);
   composer.addPass(gtaoPass);
 
+  let volumePass = null;
+
   const bloomPass = new UnrealBloomPass(
     new THREE.Vector2(width, height),
     opts.bloomStrength,
@@ -209,6 +211,13 @@ export function createRenderPipeline(renderer, scene, camera, options = {}) {
 
   const smaaPass = new SMAAPass(pw, ph);
   composer.addPass(smaaPass);
+
+  function attachVolumePass(vPass) {
+    if (!vPass || volumePass === vPass) return;
+    volumePass = vPass;
+    volumePass.uniforms.tDepth.value = scenePack.depthTexture;
+    composer.insertPass(volumePass, 1);
+  }
 
   function applyQuality(tier) {
     quality = tier || 'high';
@@ -239,6 +248,9 @@ export function createRenderPipeline(renderer, scene, camera, options = {}) {
     gtaoPass.uniforms.tScene.value = scenePack.rt.texture;
     gtaoPass.uniforms.tDepth.value = scenePack.depthTexture;
     gtaoPass.uniforms.uResolution.value.set(pw, ph);
+    if (volumePass) {
+      volumePass.uniforms.tDepth.value = scenePack.depthTexture;
+    }
     oldPack.depthTexture.dispose();
     oldPack.rt.dispose();
 
@@ -249,7 +261,8 @@ export function createRenderPipeline(renderer, scene, camera, options = {}) {
   }
 
   function render() {
-    if (quality === 'low') {
+    const needsComposer = quality !== 'low' || (volumePass && volumePass.enabled);
+    if (!needsComposer) {
       renderer.setRenderTarget(null);
       renderer.render(scene, camera);
       return;
@@ -260,9 +273,14 @@ export function createRenderPipeline(renderer, scene, camera, options = {}) {
     renderer.render(scene, camera);
     renderer.setRenderTarget(null);
 
-    // 2. Run post-processing chain (GTAO -> Selective Bloom -> AgX Output -> SMAA -> Screen)
+    // 2. Run post-processing chain (GTAO -> 3D Volume Clouds -> Selective Bloom -> AgX Output -> SMAA -> Screen)
     if (camera) {
       gtaoPass.uniforms.uProjInv.value.copy(camera.projectionMatrixInverse);
+      if (volumePass && volumePass.enabled) {
+        volumePass.uniforms.uProjInv.value.copy(camera.projectionMatrixInverse);
+        volumePass.uniforms.uCamWorldMatrix.value.copy(camera.matrixWorld);
+        camera.getWorldPosition(volumePass.uniforms.uCamPos.value);
+      }
     }
     composer.render();
   }
@@ -281,6 +299,7 @@ export function createRenderPipeline(renderer, scene, camera, options = {}) {
     bloomPass,
     outputPass,
     smaaPass,
+    attachVolumePass,
     setSize,
     setQuality: applyQuality,
     getQuality: () => quality,

@@ -225,7 +225,7 @@ export function computeMaskellCorrection(cdRaw, refArea, tunnelCrossSectionArea,
 
 export function buildUniformGridSpec(domainSize, tierMax) {
   const maxDim = Math.max(domainSize[0], domainSize[1], domainSize[2], 1e-4);
-  const targetMax = Math.max(16, Math.min(256, Math.round(tierMax || 64)));
+  const targetMax = Math.max(16, Math.min(320, Math.round(tierMax || 64)));
   const dx = maxDim / targetMax;
   const nx = Math.max(16, Math.round(domainSize[0] / dx));
   const ny = Math.max(16, Math.round(domainSize[1] / dx));
