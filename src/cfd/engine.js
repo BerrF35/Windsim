@@ -1298,9 +1298,9 @@
       state.orbitControls = new THREE.OrbitControls(state.camera, state.renderer.domElement);
       state.orbitControls.enableDamping = true;
       state.orbitControls.dampingFactor = 0.08;
-      state.orbitControls.minDistance = 2.0;
-      state.orbitControls.maxDistance = 45.0;
-      state.orbitControls.maxPolarAngle = Math.PI * 0.49;
+      state.orbitControls.minDistance = 1.4;
+      state.orbitControls.maxDistance = 65.0;
+      state.orbitControls.maxPolarAngle = Math.PI * 0.94;
       state.orbitControls.target.set(0, 0, 0);
       state.orbitControls.update();
     } else {
@@ -1776,11 +1776,121 @@
       inlet.position.set(0, 0, sz / 2);
     }
     group.add(inlet);
+
+    // 3x3 directional wind-flow chevrons/arrows on the active inlet plane so flow direction reads at a glance
+    var flowVec = new THREE.Vector3(
+      dir === '+x' ? 1 : (dir === '-x' ? -1 : 0),
+      0,
+      dir === '+z' ? 1 : (dir === '-z' ? -1 : 0)
+    );
+    var arrowLen = clamp(Math.min(sx, sy, sz) * 0.16, 0.45, 1.4);
+    for (var ay = -1; ay <= 1; ay += 1) {
+      for (var au = -1; au <= 1; au += 1) {
+        var pos = new THREE.Vector3();
+        var offY = ay * sy * 0.28;
+        var offU = au * planeW * 0.28;
+        if (dir === '+x') pos.set(-sx / 2 + 0.05, offY, offU);
+        else if (dir === '-x') pos.set(sx / 2 - 0.05, offY, offU);
+        else if (dir === '+z') pos.set(offU, offY, -sz / 2 + 0.05);
+        else pos.set(offU, offY, sz / 2 - 0.05);
+        var arr = new THREE.ArrowHelper(flowVec, pos, arrowLen, 0xe8715a, arrowLen * 0.34, arrowLen * 0.18);
+        group.add(arr);
+      }
+    }
+
     state.scene.add(group);
     state.domainVisuals.group = group;
 
     var floorGrid = state.scene.getObjectByName('cfd-floor-grid');
     if (floorGrid) floorGrid.position.y = -sy / 2;
+
+    // Auto-pull camera outside domain if domain expands past current orbit radius
+    if (state.camera) {
+      var diag = Math.hypot(sx, sy, sz);
+      var minSafeDist = diag * 0.85;
+      var curDist = state.camera.position.length();
+      if (curDist < minSafeDist) {
+        fitCfdCamera('frame');
+      }
+    }
+  }
+
+  function fitCfdCamera(viewName) {
+    if (!state.camera) return;
+    var sx = state.domain.x, sy = state.domain.y, sz = state.domain.z;
+    var diag = Math.hypot(sx, sy, sz);
+    var dist = clamp(diag * 0.96, 6.0, 52.0);
+    if (viewName === 'xy') {
+      state.camera.position.set(0, 0, dist);
+    } else if (viewName === 'xz') {
+      state.camera.position.set(0, dist, 0.01);
+    } else if (viewName === 'yz') {
+      state.camera.position.set(dist, 0, 0);
+    } else if (viewName === 'iso') {
+      state.camera.position.set(dist * 0.58, dist * 0.44, dist * 0.68);
+    } else {
+      // 'frame': preserve current viewing direction while pulling to optimal domain framing distance
+      var dir = state.camera.position.clone().normalize();
+      if (dir.lengthSq() < 1e-4) dir.set(0.58, 0.44, 0.68).normalize();
+      state.camera.position.copy(dir.multiplyScalar(dist));
+    }
+    if (state.orbitControls) {
+      state.orbitControls.target.set(0, 0, 0);
+      state.orbitControls.update();
+    } else {
+      state.camera.lookAt(0, 0, 0);
+    }
+  }
+
+  var _gizmoInvQ = new THREE.Quaternion();
+  var _gizmoAxes = [
+    { label: 'X', vec: new THREE.Vector3(1, 0, 0), color: '#E05A40' },
+    { label: 'Y', vec: new THREE.Vector3(0, 1, 0), color: '#22C55E' },
+    { label: 'Z', vec: new THREE.Vector3(0, 0, 1), color: '#38BDF8' }
+  ];
+  var _gizmoTmp = new THREE.Vector3();
+
+  function drawAxisGizmo() {
+    var canvas = $('cfd-axis-gizmo');
+    if (!canvas || !state.camera) return;
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    var w = canvas.width, h = canvas.height;
+    var cx = w * 0.5, cy = h * 0.5, arm = w * 0.32;
+    ctx.clearRect(0, 0, w, h);
+
+    _gizmoInvQ.copy(state.camera.quaternion).invert();
+    var projected = _gizmoAxes.map(function (a) {
+      _gizmoTmp.copy(a.vec).applyQuaternion(_gizmoInvQ);
+      return {
+        label: a.label,
+        color: a.color,
+        x: cx + _gizmoTmp.x * arm,
+        y: cy - _gizmoTmp.y * arm,
+        z: _gizmoTmp.z
+      };
+    }).sort(function (a, b) { return a.z - b.z; });
+
+    ctx.lineCap = 'round';
+    projected.forEach(function (p) {
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = p.z >= 0 ? 4.4 : 2.8;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(p.x, p.y);
+      ctx.stroke();
+
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = '#0F1419';
+      ctx.font = '700 17px "JetBrains Mono", monospace';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(p.label, p.x, p.y + 1);
+    });
   }
 
   function updateSliderRanges() {
@@ -2000,6 +2110,21 @@
     if ($('btn-reset')) $('btn-reset').addEventListener('click', function () { resetSimulation(); });
     if ($('btn-export')) $('btn-export').addEventListener('click', exportCurrentRun);
     if ($('btn-screenshot')) $('btn-screenshot').addEventListener('click', captureScreenshot);
+
+    document.querySelectorAll('.cfd-cam-btn[data-cfd-view]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        fitCfdCamera(btn.getAttribute('data-cfd-view'));
+      });
+    });
+    document.addEventListener('keydown', function (ev) {
+      var target = ev.target;
+      var tag = target && target.tagName;
+      if (ev.ctrlKey || ev.metaKey || ev.altKey || (target && /^(INPUT|SELECT|TEXTAREA|BUTTON|A)$/.test(tag))) return;
+      if (ev.code === 'KeyF' && !ev.repeat) {
+        ev.preventDefault();
+        fitCfdCamera('frame');
+      }
+    });
     if ($('btn-home')) {
       $('btn-home').addEventListener('click', function (e) {
         if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey || e.button !== 0) return;
@@ -2758,6 +2883,7 @@
 
     if (state.renderer && state.scene && state.camera && state.gpuReady) {
       state.renderer.render(state.scene, state.camera);
+      drawAxisGizmo();
       state.frameCount++;
     }
   }

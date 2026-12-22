@@ -137,10 +137,42 @@
       }
     }
 
+    var interpPos = typeof THREE !== 'undefined' ? new THREE.Vector3() : { x: 0, y: 0, z: 0 };
+    var interpQ = typeof THREE !== 'undefined' ? new THREE.Quaternion() : { x: 0, y: 0, z: 0, w: 1 };
+    var interpNextQ = typeof THREE !== 'undefined' ? new THREE.Quaternion() : { x: 0, y: 0, z: 0, w: 1 };
+    var interpFrame = { time: 0, body: null, energy: null, graph: null };
+
     function getDisplayFrame() {
       var playback = app.state.playback;
       if (!playback.active || playback.frameIndex < 0 || playback.frameIndex >= ringCount) return null;
-      return ringGet(playback.frameIndex);
+      var cur = ringGet(playback.frameIndex);
+      if (!cur) return null;
+      var next = playback.frameIndex + 1 < ringCount ? ringGet(playback.frameIndex + 1) : null;
+      if (!next || next.time <= cur.time || !playback.playing) {
+        if (cur.body) {
+          cur.body.renderPos = cur.body.pos;
+          cur.body.renderQ = cur.body.q;
+        }
+        return cur;
+      }
+      var frac = clamp((playback.cursorTime - cur.time) / (next.time - cur.time), 0, 1);
+      interpPos.x = cur.body.pos.x + (next.body.pos.x - cur.body.pos.x) * frac;
+      interpPos.y = cur.body.pos.y + (next.body.pos.y - cur.body.pos.y) * frac;
+      interpPos.z = cur.body.pos.z + (next.body.pos.z - cur.body.pos.z) * frac;
+      if (interpQ.set && interpQ.slerp) {
+        interpQ.set(cur.body.q.x, cur.body.q.y, cur.body.q.z, cur.body.q.w);
+        interpNextQ.set(next.body.q.x, next.body.q.y, next.body.q.z, next.body.q.w);
+        interpQ.slerp(interpNextQ, frac);
+      } else {
+        interpQ.x = cur.body.q.x; interpQ.y = cur.body.q.y; interpQ.z = cur.body.q.z; interpQ.w = cur.body.q.w;
+      }
+      cur.body.renderPos = interpPos;
+      cur.body.renderQ = interpQ;
+      interpFrame.time = playback.cursorTime;
+      interpFrame.body = cur.body;
+      interpFrame.energy = cur.energy;
+      interpFrame.graph = cur.graph;
+      return interpFrame;
     }
 
     function getDisplayForceHistory() {

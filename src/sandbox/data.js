@@ -76,9 +76,9 @@
     pSize: { min: 0.05, max: 0.40, step: 0.01 },
     trailLen: { min: 100, max: 1600, step: 50 },
     simRate: { min: 0.10, max: 2.50, step: 0.05 },
-    camDist: { min: 4, max: 120, step: 0.5 },
+    camDist: { min: 0.1, max: 140, step: 0.1 },
     camYaw: { min: -180, max: 180, step: 1 },
-    camPitch: { min: 8, max: 88, step: 1 },
+    camPitch: { min: 2, max: 88, step: 1 },
     fov: { min: 30, max: 95, step: 1 },
     camLag: { min: 0.02, max: 0.25, step: 0.01 },
     objScale: { min: 0.35, max: 3.50, step: 0.01 }
@@ -113,6 +113,7 @@
     graph: true,
     compare: true,
     markers: true,
+    rangeGuides: true,
     flowSlice: false,
     flowSlicePlane: 'horizontal',
     flowSliceHeight: 8,
@@ -450,7 +451,7 @@
       world: { ceiling: 220, halfWidth: 120, halfDepth: 120 },
       visuals: { pCount: 320, pSize: 0.13, trailLen: 700 },
       simRate: 1.00, seed: 1337,
-      cam: { follow: true, distance: 28, yaw: -23, pitch: 49, fov: 52, lag: 0.08 }
+      cam: { follow: true, mode: 'orbit', distance: 3.8, yaw: -32, pitch: 22, fov: 50, lag: 0.08 }
     },
     crosswind: {
       label: 'Crosswind Sports Test',
@@ -462,7 +463,7 @@
       world: { ceiling: 240, halfWidth: 120, halfDepth: 120 },
       visuals: { pCount: 360, pSize: 0.14, trailLen: 900 },
       simRate: 1.00, seed: 2048,
-      cam: { follow: true, distance: 26, yaw: -20, pitch: 45, fov: 50, lag: 0.07 }
+      cam: { follow: true, mode: 'arc', distance: 4.2, yaw: -24, pitch: 20, fov: 50, lag: 0.08 }
     },
     spinlab: {
       label: 'Frisbee Spin Lab',
@@ -474,7 +475,7 @@
       world: { ceiling: 260, halfWidth: 120, halfDepth: 120 },
       visuals: { pCount: 280, pSize: 0.12, trailLen: 1000 },
       simRate: 1.00, seed: 7781,
-      cam: { follow: true, distance: 24, yaw: -16, pitch: 42, fov: 48, lag: 0.06 }
+      cam: { follow: true, mode: 'chase', distance: 3.4, yaw: -90, pitch: 18, fov: 48, lag: 0.08 }
     },
     storm: {
       label: 'Storm Umbrella',
@@ -486,7 +487,7 @@
       world: { ceiling: 320, halfWidth: 130, halfDepth: 130 },
       visuals: { pCount: 620, pSize: 0.18, trailLen: 1100 },
       simRate: 1.00, seed: 9001,
-      cam: { follow: true, distance: 38, yaw: -35, pitch: 53, fov: 56, lag: 0.09 }
+      cam: { follow: true, mode: 'arc', distance: 7.5, yaw: -35, pitch: 22, fov: 54, lag: 0.09 }
     },
     highalt: {
       label: 'High Altitude Thin Air',
@@ -498,7 +499,7 @@
       world: { ceiling: 360, halfWidth: 140, halfDepth: 140 },
       visuals: { pCount: 260, pSize: 0.12, trailLen: 850 },
       simRate: 0.85, seed: 4242,
-      cam: { follow: true, distance: 30, yaw: -28, pitch: 52, fov: 54, lag: 0.08 }
+      cam: { follow: true, mode: 'orbit', distance: 1.0, yaw: -28, pitch: 22, fov: 50, lag: 0.08 }
     },
     waketest: {
       label: 'Shuttlecock Wake',
@@ -510,7 +511,7 @@
       world: { ceiling: 220, halfWidth: 120, halfDepth: 120 },
       visuals: { pCount: 320, pSize: 0.13, trailLen: 850 },
       simRate: 1.00, seed: 8128,
-      cam: { follow: true, distance: 26, yaw: -20, pitch: 46, fov: 50, lag: 0.07 }
+      cam: { follow: true, mode: 'orbit', distance: 1.6, yaw: -22, pitch: 20, fov: 48, lag: 0.08 }
     },
     freight: {
       label: 'Heavy Cargo Drop',
@@ -522,7 +523,7 @@
       world: { ceiling: 340, halfWidth: 140, halfDepth: 140 },
       visuals: { pCount: 400, pSize: 0.15, trailLen: 1000 },
       simRate: 1.00, seed: 5120,
-      cam: { follow: true, distance: 34, yaw: -30, pitch: 50, fov: 55, lag: 0.08 }
+      cam: { follow: true, mode: 'arc', distance: 6.0, yaw: -30, pitch: 24, fov: 52, lag: 0.08 }
     },
     vortexlab: {
       label: 'Vortex Lab',
@@ -534,7 +535,7 @@
       world: { ceiling: 240, halfWidth: 120, halfDepth: 120 },
       visuals: { pCount: 360, pSize: 0.14, trailLen: 900 },
       simRate: 1.00, seed: 6011,
-      cam: { follow: true, distance: 30, yaw: -30, pitch: 52, fov: 52, lag: 0.08 }
+      cam: { follow: true, mode: 'orbit', distance: 2.0, yaw: -30, pitch: 24, fov: 50, lag: 0.08 }
     }
   };
 

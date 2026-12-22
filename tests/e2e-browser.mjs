@@ -573,6 +573,33 @@ async function run() {
           assert.ok(kinLive.forceHistoryCount > 0, 'Kinematic solver must record forceHistory in live Sandbox run');
           assert.equal(kinLive.lastSolverKey, 'kinematic');
           assert.ok(kinLive.tcountValue > 0, `Expected #tcount > 0 for kinematic solver, got "${kinLive.tcountText}"`);
+
+          // Verify new game camera modes, bounding-sphere auto-framing, and live metric scale bar
+          const camScaleCheck = await page.evaluate(`
+            document.querySelector('.ws-cam-btn[data-cam-mode="chase"]').click();
+            const chaseMode = window.WindSimApp.cfg.camera.mode;
+            document.querySelector('.ws-cam-btn[data-cam-mode="arc"]').click();
+            const arcMode = window.WindSimApp.cfg.camera.mode;
+            document.querySelector('.ws-cam-btn[data-cam-mode="orbit"]').click();
+            const objSel = document.getElementById('objSelect');
+            objSel.value = 'pingpong';
+            objSel.dispatchEvent(new Event('change'));
+            const pingDist = window.WindSimApp.cfg.camera.distance;
+            const scaleLabel = document.getElementById('scaleBarLabel')?.textContent?.trim() || '';
+            const gridLabel = document.getElementById('scaleGridLabel')?.textContent?.trim() || '';
+            return { chaseMode, arcMode, pingDist, scaleLabel, gridLabel };
+          `);
+          assert.equal(camScaleCheck.chaseMode, 'chase');
+          assert.equal(camScaleCheck.arcMode, 'arc');
+          assert.ok(camScaleCheck.pingDist < 2.0, `Ping pong ball should auto-frame < 2.0 m, got ${camScaleCheck.pingDist}`);
+          assert.ok(camScaleCheck.scaleLabel.length > 0, 'Dynamic metric scale bar label must be populated');
+          assert.ok(camScaleCheck.gridLabel.includes('GRID'), 'Dynamic grid step readout must be populated');
+
+          await page.checkWcagContrast([
+            '.ws-cam-btn.is-active',
+            '.ws-cam-btn--action',
+            '#scaleBarLabel'
+          ], 'sandbox.html camera dock & scale bar (desktop)');
         } else {
           if (vp.name === 'mobile') {
             const sandboxHome = await page.evaluate(`

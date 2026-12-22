@@ -18,6 +18,12 @@
     V3.prototype.add = function (v) { this.x += v.x; this.y += v.y; this.z += v.z; return this; };
     V3.prototype.sub = function (v) { this.x -= v.x; this.y -= v.y; this.z -= v.z; return this; };
     V3.prototype.addVectors = function (a, b) { this.x = a.x + b.x; this.y = a.y + b.y; this.z = a.z + b.z; return this; };
+    V3.prototype.lerpVectors = function (a, b, t) {
+      this.x = a.x + (b.x - a.x) * t;
+      this.y = a.y + (b.y - a.y) * t;
+      this.z = a.z + (b.z - a.z) * t;
+      return this;
+    };
     V3.prototype.addScaledVector = function (v, s) { this.x += v.x * s; this.y += v.y * s; this.z += v.z * s; return this; };
     V3.prototype.multiplyScalar = function (s) { this.x *= s; this.y *= s; this.z *= s; return this; };
     V3.prototype.dot = function (v) { return this.x * v.x + this.y * v.y + this.z * v.z; };
@@ -365,6 +371,10 @@
     return {
       pos: pos.clone(),
       q: q,
+      prevPos: pos.clone(),
+      prevQ: q.clone(),
+      renderPos: pos.clone(),
+      renderQ: q.clone(),
       mountPos: pos.clone(),
       mountQuat: q.clone(),
       mounted: mounted,
@@ -431,10 +441,11 @@
       },
       camera: {
         follow: camSrc.follow !== false,
-        distance: Number.isFinite(camSrc.distance) ? camSrc.distance : 28,
-        yaw: degToRad(Number.isFinite(camSrc.yaw) ? camSrc.yaw : -23),
-        pitch: degToRad(Number.isFinite(camSrc.pitch) ? camSrc.pitch : 49),
-        fov: Number.isFinite(camSrc.fov) ? camSrc.fov : 52,
+        mode: camSrc.mode || (camSrc.follow === false ? 'free' : 'orbit'),
+        distance: Number.isFinite(camSrc.distance) ? camSrc.distance : 3.8,
+        yaw: degToRad(Number.isFinite(camSrc.yaw) ? camSrc.yaw : -32),
+        pitch: degToRad(Number.isFinite(camSrc.pitch) ? camSrc.pitch : 22),
+        fov: Number.isFinite(camSrc.fov) ? camSrc.fov : 50,
         lag: Number.isFinite(camSrc.lag) ? camSrc.lag : 0.08
       },
       env: {
@@ -477,6 +488,7 @@
       env: deepClone(app.cfg.env),
       cam: {
         follow: app.cfg.camera.follow,
+        mode: app.cfg.camera.mode || (app.cfg.camera.follow ? 'orbit' : 'free'),
         distance: app.cfg.camera.distance,
         yaw: radToDeg(app.cfg.camera.yaw),
         pitch: radToDeg(app.cfg.camera.pitch),
@@ -1270,10 +1282,22 @@
     );
     let steps = 0;
     while (physicsAccumulator >= FIXED_DT && steps < MAX_STEPS_PER_FRAME) {
+      if (app.state.body) {
+        if (app.state.body.prevPos) app.state.body.prevPos.copy(app.state.body.pos);
+        if (app.state.body.prevQ) app.state.body.prevQ.copy(app.state.body.q);
+      }
       app.state.time += FIXED_DT;
       aerodynamicStep(app, FIXED_DT);
       physicsAccumulator -= FIXED_DT;
       steps += 1;
+    }
+    // Glenn Fiedler render interpolation: smoothly bridge fractional substeps for 60/120/144/165 Hz & slow-mo
+    if (app.state.body && app.state.body.renderPos && app.state.body.prevPos) {
+      const alpha = clamp(physicsAccumulator / FIXED_DT, 0, 1);
+      app.state.body.renderPos.lerpVectors(app.state.body.prevPos, app.state.body.pos, alpha);
+      if (app.state.body.renderQ && app.state.body.prevQ) {
+        app.state.body.renderQ.copy(app.state.body.prevQ).slerp(app.state.body.q, alpha);
+      }
     }
     if (mountedMode(app.cfg)) {
       app.state.currentTrail = [];

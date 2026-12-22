@@ -549,19 +549,213 @@
   height: 100%;
 }
 
-#scale-pill {
+/* On-Viewport Camera Mode Dock */
+.ws-cam-dock {
+  position: absolute;
+  left: 12px;
+  bottom: 72px;
+  z-index: var(--ws-z-overlay);
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 4px;
+  border-radius: var(--ws-radius-md);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--ws-border-strong);
+  box-shadow: 0 6px 20px rgba(20, 25, 32, 0.18);
+}
+
+.ws-cam-btn {
+  min-height: 30px;
+  padding: 4px 10px;
+  border-radius: var(--ws-radius-sm);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--ws-ink);
+  font-family: var(--ws-font-mono);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ws-cam-btn:hover {
+  background: var(--ws-surf-alt);
+}
+
+.ws-cam-btn.is-active {
+  background: var(--ws-accent);
+  color: #FFFFFF;
+  border-color: var(--ws-accent);
+}
+
+.ws-cam-btn--action {
+  color: var(--ws-accent-soft-ink);
+  border-color: var(--ws-border);
+  background: var(--ws-surf);
+}
+
+.ws-cam-btn--action:hover {
+  background: var(--ws-accent-soft);
+  border-color: var(--ws-accent);
+}
+
+.ws-cam-sep {
+  width: 1px;
+  height: 18px;
+  background: var(--ws-border-strong);
+  margin: 0 2px;
+}
+
+/* Compact Interactive Compass & Quick-Snap Orientation Gizmo */
+.ws-compass-widget {
+  position: absolute;
+  right: 12px;
+  bottom: 114px;
+  z-index: var(--ws-z-overlay);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: var(--ws-radius-md);
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid var(--ws-border-strong);
+  box-shadow: 0 6px 20px rgba(20, 25, 32, 0.18);
+}
+
+.ws-compass-ring {
+  position: relative;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--ws-border-strong);
+  background: var(--ws-surf);
+  flex-shrink: 0;
+}
+
+.ws-compass-dial {
+  position: absolute;
+  inset: 0;
+  font-family: var(--ws-font-mono);
+  font-size: 9px;
+  font-weight: 700;
+  color: var(--ws-ink-secondary);
+}
+
+.ws-compass-dial span {
+  position: absolute;
+  line-height: 1;
+}
+
+.ws-comp-n { top: 2px; left: 50%; transform: translateX(-50%); color: var(--ws-accent); }
+.ws-comp-s { bottom: 2px; left: 50%; transform: translateX(-50%); }
+.ws-comp-e { right: 3px; top: 50%; transform: translateY(-50%); }
+.ws-comp-w { left: 3px; top: 50%; transform: translateY(-50%); }
+
+.ws-compass-wind {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 18px;
+  margin-left: -1px;
+  margin-top: -15px;
+  transform-origin: 1px 15px;
+  background: var(--ws-accent);
+  border-radius: 2px;
+}
+
+.ws-compass-wind::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  left: -3px;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 6px solid var(--ws-accent);
+}
+
+.ws-view-btns {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.ws-view-btn {
+  padding: 2px 8px;
+  border-radius: 4px;
+  border: 1px solid var(--ws-border);
+  background: var(--ws-bg);
+  color: var(--ws-ink);
+  font-family: var(--ws-font-mono);
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.ws-view-btn:hover {
+  border-color: var(--ws-accent);
+  background: var(--ws-accent-soft);
+  color: var(--ws-accent-soft-ink);
+}
+
+/* Dynamic Live Metric Scale Bar */
+#scale-pill.ws-scale-bar {
   position: absolute;
   right: 12px;
   bottom: 72px;
   z-index: var(--ws-z-overlay);
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: rgba(255, 255, 255, 0.95);
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 12px;
+  border-radius: var(--ws-radius-md);
+  background: rgba(255, 255, 255, 0.96);
   border: 1px solid var(--ws-border-strong);
+  box-shadow: 0 6px 20px rgba(20, 25, 32, 0.16);
   color: var(--ws-ink);
   font-family: var(--ws-font-mono);
   font-size: 11px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.ws-scale-ruler {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.ws-scale-line {
+  display: inline-block;
+  width: 80px;
+  height: 7px;
+  border-left: 2px solid var(--ws-ink);
+  border-right: 2px solid var(--ws-ink);
+  border-bottom: 2px solid var(--ws-ink);
+}
+
+.ws-scale-meta {
+  color: var(--ws-ink-secondary);
   font-weight: 600;
+  padding-left: 8px;
+  border-left: 1px solid var(--ws-border-strong);
+}
+
+.ws-scale-obj {
+  color: var(--ws-accent-soft-ink);
+}
+
+/* Long-range optical target locator halo */
+.ws-target-halo {
+  position: absolute;
+  z-index: 3;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid #C4452B;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.85);
+  transform: translate(-50%, -50%);
   pointer-events: none;
 }
 
@@ -720,13 +914,27 @@ body.layout-dragging * {
     left: 8px;
     right: 8px;
     top: auto;
-    bottom: 92px;
+    bottom: 140px;
     width: auto;
-    height: 170px;
+    height: 162px;
   }
 
-  #scale-pill {
+  #scale-pill.ws-scale-bar,
+  .ws-compass-widget {
     display: none;
+  }
+
+  .ws-cam-dock {
+    left: 8px;
+    right: 8px;
+    bottom: 88px;
+    justify-content: center;
+    flex-wrap: wrap;
+  }
+
+  .ws-cam-btn {
+    min-height: 36px;
+    padding: 4px 8px;
   }
 
   .hi {
@@ -772,9 +980,21 @@ body.layout-dragging * {
     left: 8px;
     right: 8px;
     top: auto;
-    bottom: 164px;
+    bottom: 204px;
     width: auto;
-    height: 152px;
+    height: 148px;
+  }
+
+  .ws-cam-dock {
+    bottom: 156px;
+    gap: 2px;
+    padding: 3px;
+  }
+
+  .ws-cam-btn {
+    min-height: 34px;
+    padding: 4px 7px;
+    font-size: 10px;
   }
 
   .hi {

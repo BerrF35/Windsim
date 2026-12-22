@@ -419,6 +419,7 @@
     setToggle($('tImpactMarkers'), cfg.analysis.impacts);
     setToggle($('tGraph'), cfg.analysis.graph);
     setToggle($('tCompareTrail'), cfg.analysis.compare);
+    setToggle($('tRangeGuides'), cfg.analysis.rangeGuides !== false);
     setToggle($('tFlowSlice'), cfg.analysis.flowSlice);
 
     $('flowSlicePlaneSelect').value = cfg.analysis.flowSlicePlane;
@@ -978,7 +979,7 @@
         app.cfg.objKey = $('objSelect').value;
         app.cfg.objectScale = { x: 1, y: 1, z: 1 };
         markCustomPreset(app);
-        app.resetObject();
+        app.resetObject('flight');
       });
     }
     if ($('surfSelect')) {
@@ -1034,11 +1035,44 @@
     bindRange('sChamberD', function (v) { app.cfg.world.halfDepth = v * 0.5; $('vChamberD').textContent = v.toFixed(0) + ' m'; app.updateChamber(); }, true);
 
     // Camera & Scale
-    bindRange('sCamDist', function (v) { app.cfg.camera.distance = v; $('vCamDist').textContent = v.toFixed(1) + ' m'; }, false);
-    bindRange('sCamYaw', function (v) { app.cfg.camera.yaw = THREE.MathUtils.degToRad(v); $('vCamYaw').textContent = v.toFixed(0) + ' deg'; }, false);
-    bindRange('sCamPitch', function (v) { app.cfg.camera.pitch = THREE.MathUtils.degToRad(v); $('vCamPitch').textContent = v.toFixed(0) + ' deg'; }, false);
+    bindRange('sCamDist', function (v) {
+      app.cfg.camera.distance = v;
+      $('vCamDist').textContent = (v < 1 ? v.toFixed(2) : v.toFixed(1)) + ' m';
+      if (app.syncCameraFromConfig) app.syncCameraFromConfig(false);
+    }, false);
+    bindRange('sCamYaw', function (v) {
+      app.cfg.camera.yaw = THREE.MathUtils.degToRad(v);
+      $('vCamYaw').textContent = v.toFixed(0) + ' deg';
+      if (app.syncCameraFromConfig) app.syncCameraFromConfig(false);
+    }, false);
+    bindRange('sCamPitch', function (v) {
+      app.cfg.camera.pitch = THREE.MathUtils.degToRad(v);
+      $('vCamPitch').textContent = v.toFixed(0) + ' deg';
+      if (app.syncCameraFromConfig) app.syncCameraFromConfig(false);
+    }, false);
     bindRange('sFov', function (v) { app.cfg.camera.fov = v; $('vFov').textContent = v.toFixed(0) + ' deg'; app.updateFov(); }, false);
     bindRange('sCamLag', function (v) { app.cfg.camera.lag = v; $('vCamLag').textContent = v.toFixed(2); }, false);
+
+    // Viewport Camera Mode Dock + Frame Button + Compass Quick Views
+    document.querySelectorAll('.ws-cam-btn[data-cam-mode]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var mode = btn.getAttribute('data-cam-mode');
+        if (app.setCameraMode) app.setCameraMode(mode);
+      });
+    });
+    if ($('camFrameBtn')) {
+      var frameToggle = 'inspect';
+      $('camFrameBtn').addEventListener('click', function () {
+        if (app.frameCamera) app.frameCamera(frameToggle, false);
+        frameToggle = frameToggle === 'inspect' ? 'flight' : 'inspect';
+      });
+    }
+    document.querySelectorAll('.ws-view-btn[data-cam-view]').forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        var view = btn.getAttribute('data-cam-view');
+        if (app.snapCameraView) app.snapCameraView(view);
+      });
+    });
 
     bindRange('sObjScaleX', function (v) { app.cfg.objectScale.x = v; $('vObjScaleX').textContent = v.toFixed(2) + 'x'; app.updateObjectScale(); }, true);
     bindRange('sObjScaleY', function (v) { app.cfg.objectScale.y = v; $('vObjScaleY').textContent = v.toFixed(2) + 'x'; app.updateObjectScale(); }, true);
@@ -1070,6 +1104,10 @@
       syncOverlayVisibility(app);
     });
     bindSwitch('tCompareTrail', function () { app.cfg.analysis.compare = !app.cfg.analysis.compare; setToggle($('tCompareTrail'), app.cfg.analysis.compare); });
+    bindSwitch('tRangeGuides', function () {
+      app.cfg.analysis.rangeGuides = app.cfg.analysis.rangeGuides === false;
+      setToggle($('tRangeGuides'), app.cfg.analysis.rangeGuides);
+    });
     bindSwitch('tFlowSlice', function () {
       app.cfg.analysis.flowSlice = !app.cfg.analysis.flowSlice;
       setToggle($('tFlowSlice'), app.cfg.analysis.flowSlice);

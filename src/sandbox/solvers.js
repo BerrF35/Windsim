@@ -107,6 +107,8 @@
 
         var gravity = app.cfg.env.grav ? -D.GRAV : 0;
         var vyBefore = body.vel.y;
+        if (body.prevPos) body.prevPos.copy(body.pos);
+        if (body.prevQ) body.prevQ.copy(body.q);
         body.forces.drag.set(0, 0, 0);
         body.forces.lift.set(0, 0, 0);
         body.forces.magnus.set(0, 0, 0);
@@ -124,6 +126,8 @@
             body.vel.y = 0;
           }
         }
+        if (body.renderPos) body.renderPos.copy(body.pos);
+        if (body.renderQ) body.renderQ.copy(body.q);
         body.acc.set(0, (body.vel.y - vyBefore) / stepDt, 0);
         body.metrics.rho = P.computeRho(app.cfg.altitude);
         body.metrics.mu = P.computeMu(app.cfg.altitude);

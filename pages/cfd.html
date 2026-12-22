@@ -379,6 +379,16 @@
           <button type="button" class="cfd-viz-btn" data-mode="surface">Surface</button>
         </div>
 
+        <div class="cfd-vp-overlay cfd-cam-bar" role="toolbar" aria-label="CFD camera presets">
+          <button type="button" class="cfd-cam-btn" data-cfd-view="iso" title="Isometric 3D view">Iso</button>
+          <button type="button" class="cfd-cam-btn" data-cfd-view="xy" title="Side XY view">XY</button>
+          <button type="button" class="cfd-cam-btn" data-cfd-view="xz" title="Top XZ view">XZ</button>
+          <button type="button" class="cfd-cam-btn" data-cfd-view="yz" title="Front YZ view">YZ</button>
+          <button type="button" class="cfd-cam-btn cfd-cam-btn--accent" data-cfd-view="frame" title="Frame tunnel (F)">Frame</button>
+        </div>
+
+        <canvas class="cfd-vp-overlay cfd-axis-gizmo" id="cfd-axis-gizmo" width="152" height="152" aria-label="3D XYZ axis orientation"></canvas>
+
         <div class="cfd-vp-overlay cfd-vp-legend" id="vp-legend" style="display:none;">
           <div class="cfd-legend-title">Pressure (ρ − ρ₀)/3</div>
           <div class="cfd-legend-bar"></div>

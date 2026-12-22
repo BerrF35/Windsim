@@ -218,6 +218,7 @@
             <div class="tgl-list">
               <div class="tgl-row"><span>Force Labels</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tForceLabels" aria-label="Force labels"></button></div>
               <div class="tgl-row"><span>Ruler</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tRuler" aria-label="Ruler"></button></div>
+              <div class="tgl-row"><span>Range Guides</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tRangeGuides" aria-label="Range scale landmarks"></button></div>
               <div class="tgl-row"><span>Impact Markers</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tImpactMarkers" aria-label="Impact markers"></button></div>
               <div class="tgl-row"><span>Force Graph</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tGraph" aria-label="Force graph"></button></div>
               <div class="tgl-row"><span>Compare Trails</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tCompareTrail" aria-label="Compare trails"></button></div>
@@ -308,16 +309,16 @@
           <summary>Camera &amp; Workspace</summary>
           <div class="sec-body">
             <div class="tgl-row"><span>Auto Follow</span><button type="button" class="ws-switch is-on" role="switch" aria-checked="true" id="tCamFollow" aria-label="Automatic camera follow"></button></div>
-            <div class="ctl" style="margin-top:8px"><div class="ctl-row"><label class="ctl-lbl" for="sCamDist">Distance</label><span class="ctl-val tabular-nums" id="vCamDist">28.0 m</span></div><input type="range" id="sCamDist" min="4" max="120" value="28" step="0.5"></div>
-            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamYaw">Yaw</label><span class="ctl-val tabular-nums" id="vCamYaw">-23 deg</span></div><input type="range" id="sCamYaw" min="-180" max="180" value="-23" step="1"></div>
-            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamPitch">Pitch</label><span class="ctl-val tabular-nums" id="vCamPitch">49 deg</span></div><input type="range" id="sCamPitch" min="8" max="88" value="49" step="1"></div>
-            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sFov">Field of View</label><span class="ctl-val tabular-nums" id="vFov">52 deg</span></div><input type="range" id="sFov" min="30" max="95" value="52" step="1"></div>
-            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamLag">Follow Lag</label><span class="ctl-val tabular-nums" id="vCamLag">0.08</span></div><input type="range" id="sCamLag" min="0.02" max="0.25" value="0.08" step="0.01"></div>
+            <div class="ctl" style="margin-top:8px"><div class="ctl-row"><label class="ctl-lbl" for="sCamDist">Distance</label><span class="ctl-val tabular-nums" id="vCamDist">3.8 m</span></div><input type="range" id="sCamDist" min="0.1" max="140" value="3.8" step="0.1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamYaw">Yaw</label><span class="ctl-val tabular-nums" id="vCamYaw">-32 deg</span></div><input type="range" id="sCamYaw" min="-180" max="180" value="-32" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamPitch">Elevation</label><span class="ctl-val tabular-nums" id="vCamPitch">22 deg</span></div><input type="range" id="sCamPitch" min="2" max="88" value="22" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sFov">Field of View</label><span class="ctl-val tabular-nums" id="vFov">50 deg</span></div><input type="range" id="sFov" min="30" max="95" value="50" step="1"></div>
+            <div class="ctl"><div class="ctl-row"><label class="ctl-lbl" for="sCamLag">Follow Smooth</label><span class="ctl-val tabular-nums" id="vCamLag">0.08</span></div><input type="range" id="sCamLag" min="0.02" max="0.25" value="0.08" step="0.01"></div>
             <div class="btn-grid">
               <button type="button" class="btn btn-secondary" id="resetCamBtn">Center Camera</button>
               <button type="button" class="btn btn-secondary" id="resetLayoutBtn">Reset Layout</button>
             </div>
-            <div class="kbd" id="camKbd">Drag = orbit, Shift+drag = pan, Follow off = WASDQE move</div>
+            <div class="kbd" id="camKbd">1–5 = modes, F = frame, C = cycle, Drag = orbit, Shift+drag = pan, WASD = free fly</div>
           </div>
         </details>
       </div>
@@ -329,7 +330,7 @@
       <!-- WebGL canvas inserted here by scene.js -->
 
       <div class="ws-viewport-bar">
-        <div class="orbit-hint" id="orbitHint">Drag: orbit, Shift+drag: pan, Scroll: zoom. Axes: X East, Y Up, Z North.</div>
+        <div class="orbit-hint" id="orbitHint">Drag: orbit · Shift+drag: pan · Scroll: zoom · 1–5: camera modes · F: frame object</div>
         <div class="ws-overlay-toggles" role="group" aria-label="Viewport overlays">
           <button type="button" class="ws-chip-btn" id="toggleEnergyBtn" aria-pressed="true" aria-controls="energy-panel">Energy</button>
           <button type="button" class="ws-chip-btn" id="toggleLegendBtn" aria-pressed="true" aria-controls="legend-panel">Legend</button>
@@ -368,7 +369,46 @@
         </div>
       </section>
 
-      <div id="scale-pill" class="tabular-nums">GRID: 5 m | CHAMBER 240 x 240 x 220 m</div>
+      <!-- On-Viewport Game Camera Mode Dock -->
+      <div class="ws-cam-dock" role="toolbar" aria-label="Camera modes">
+        <button type="button" class="ws-cam-btn is-active" data-cam-mode="orbit" aria-pressed="true" title="Orbit Follow (1)">Orbit</button>
+        <button type="button" class="ws-cam-btn" data-cam-mode="chase" aria-pressed="false" title="Velocity Chase (2)">Chase</button>
+        <button type="button" class="ws-cam-btn" data-cam-mode="track" aria-pressed="false" title="Broadcast Sideline Track (3)">Track</button>
+        <button type="button" class="ws-cam-btn" data-cam-mode="arc" aria-pressed="false" title="Dual-Anchor Ground Arc (4)">Arc</button>
+        <button type="button" class="ws-cam-btn" data-cam-mode="free" aria-pressed="false" title="Free Fly WASD (5)">Free</button>
+        <span class="ws-cam-sep" aria-hidden="true"></span>
+        <button type="button" class="ws-cam-btn ws-cam-btn--action" id="camFrameBtn" title="Frame Object (F)">Frame</button>
+      </div>
+
+      <!-- Compact Compass & Quick-Snap Orientation Gizmo -->
+      <div class="ws-compass-widget" aria-label="Compass and quick camera angles">
+        <div class="ws-compass-ring" title="Heading compass & wind direction">
+          <div class="ws-compass-dial" id="compassDial">
+            <span class="ws-comp-n">N</span>
+            <span class="ws-comp-e">E</span>
+            <span class="ws-comp-s">S</span>
+            <span class="ws-comp-w">W</span>
+          </div>
+          <div class="ws-compass-wind" id="compassWindArrow" aria-hidden="true"></div>
+        </div>
+        <div class="ws-view-btns" role="group" aria-label="Quick camera views">
+          <button type="button" class="ws-view-btn" data-cam-view="iso">Iso</button>
+          <button type="button" class="ws-view-btn" data-cam-view="side">Side</button>
+          <button type="button" class="ws-view-btn" data-cam-view="top">Top</button>
+        </div>
+      </div>
+
+      <!-- Dynamic Live Metric Scale Bar -->
+      <div id="scale-pill" class="ws-scale-bar tabular-nums" aria-label="Viewport metric scale">
+        <span class="ws-scale-ruler">
+          <span class="ws-scale-line" id="scaleBarLine"></span>
+          <span class="ws-scale-lbl" id="scaleBarLabel">1 m</span>
+        </span>
+        <span class="ws-scale-meta" id="scaleGridLabel">GRID 0.1 m / 1 m</span>
+        <span class="ws-scale-meta ws-scale-obj" id="scaleObjLabel">Ø 22 cm</span>
+      </div>
+
+      <div id="targetHalo" class="ws-target-halo" aria-hidden="true" style="display:none"></div>
       <div class="validation-pill" id="validationPill" role="status" aria-live="polite">VALIDATION RUNNING</div>
       <div class="measure-label tabular-nums" id="rulerLabel" style="display:none">0.0 m</div>
       <div class="force-label" id="forceLabelDrag" style="display:none">Drag</div>
@@ -415,6 +455,8 @@
   <script src="../src/sandbox/solvers.js"></script>
   <script src="../src/sandbox/textures.js"></script>
   <script src="../src/sandbox/models.js"></script>
+  <script src="../src/sandbox/camera.js"></script>
+  <script src="../src/sandbox/environment.js"></script>
   <script src="../src/sandbox/ui.js"></script>
   <script src="../src/sandbox/scene.js"></script>
   <script src="../src/sandbox/workflows.js"></script>

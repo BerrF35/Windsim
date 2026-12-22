@@ -130,8 +130,10 @@
     }
 
     // Explicit angle representations: src.cam uses degrees, src.camera uses internal radians
+    var VALID_MODES = ['orbit', 'chase', 'track', 'arc', 'free'];
     if (src.cam && typeof src.cam === 'object') {
       cfg.camera.follow = src.cam.follow != null ? !!src.cam.follow : cfg.camera.follow;
+      cfg.camera.mode = VALID_MODES.indexOf(src.cam.mode) >= 0 ? src.cam.mode : (cfg.camera.follow ? 'orbit' : 'free');
       cfg.camera.distance = num(src.cam.distance, cfg.camera.distance);
       cfg.camera.yaw = THREE.MathUtils.degToRad(num(src.cam.yaw, THREE.MathUtils.radToDeg(cfg.camera.yaw)));
       cfg.camera.pitch = THREE.MathUtils.degToRad(num(src.cam.pitch, THREE.MathUtils.radToDeg(cfg.camera.pitch)));
@@ -139,12 +141,14 @@
       cfg.camera.lag = num(src.cam.lag, cfg.camera.lag);
     } else if (src.camera && typeof src.camera === 'object') {
       cfg.camera.follow = src.camera.follow != null ? !!src.camera.follow : cfg.camera.follow;
+      cfg.camera.mode = VALID_MODES.indexOf(src.camera.mode) >= 0 ? src.camera.mode : (cfg.camera.follow ? 'orbit' : 'free');
       cfg.camera.distance = num(src.camera.distance, cfg.camera.distance);
       cfg.camera.yaw = num(src.camera.yaw, cfg.camera.yaw);
       cfg.camera.pitch = num(src.camera.pitch, cfg.camera.pitch);
       cfg.camera.fov = num(src.camera.fov, cfg.camera.fov);
       cfg.camera.lag = num(src.camera.lag, cfg.camera.lag);
     }
+    cfg.camera.follow = cfg.camera.mode !== 'free';
 
     if (!Object.prototype.hasOwnProperty.call(D.WIND_MODES, cfg.wind.mode)) cfg.wind.mode = 'uniform';
     if (!Object.prototype.hasOwnProperty.call(D.OBJ_DEFS, cfg.objKey)) cfg.objKey = 'soccer';
@@ -168,11 +172,12 @@
     cfg.visuals.particleSize = clamp(cfg.visuals.particleSize, 0.03, 1.0);
     cfg.visuals.trailMax = Math.round(clamp(cfg.visuals.trailMax, 20, D.TRAIL_MAX));
     cfg.analysis.flowSlice = !!cfg.analysis.flowSlice;
+    cfg.analysis.rangeGuides = cfg.analysis.rangeGuides !== false;
     if (!Object.prototype.hasOwnProperty.call(D.FLOW_SLICE_PLANES, cfg.analysis.flowSlicePlane)) cfg.analysis.flowSlicePlane = 'horizontal';
     cfg.analysis.flowSliceHeight = clamp(num(cfg.analysis.flowSliceHeight, 8), 0.5, cfg.world.ceiling);
     cfg.analysis.flowSliceSpan = clamp(num(cfg.analysis.flowSliceSpan, 36), 12, Math.max(20, Math.min(cfg.world.halfWidth * 2, cfg.world.halfDepth * 2)));
-    cfg.camera.distance = clamp(cfg.camera.distance, 4, 140);
-    cfg.camera.pitch = clamp(cfg.camera.pitch, THREE.MathUtils.degToRad(5), THREE.MathUtils.degToRad(88));
+    cfg.camera.distance = clamp(cfg.camera.distance, 0.08, 140);
+    cfg.camera.pitch = clamp(cfg.camera.pitch, THREE.MathUtils.degToRad(2), THREE.MathUtils.degToRad(88));
     cfg.camera.fov = clamp(cfg.camera.fov, 25, 100);
     cfg.camera.lag = clamp(cfg.camera.lag, 0.01, 0.4);
     if (!S.hasSolver(cfg.solverKey)) cfg.solverKey = 'sandbox';
@@ -391,7 +396,7 @@
     app.cfg = normalizeScenario(source);
     bindSolver(app.cfg.solverKey);
     app.state.paused = false;
-    app.render.pan.set(0, 2, 0);
+    app.render.pan.set(0, 0, 0);
     app.markExperimentDirty();
     app.resetPlaybackState();
     app.setObjectVisual();
@@ -399,7 +404,9 @@
     app.updateChamber();
     app.updateFov();
     app.solver.resetSimulationState(app);
+    if (app.resetEnvironmentRipples) app.resetEnvironmentRipples();
     app.capturePlaybackFrame(true);
+    if (app.syncCameraFromConfig) app.syncCameraFromConfig(true);
     app.setParticleSize();
     app.initParticles();
     app.syncCameraInputs();
@@ -416,12 +423,18 @@
     applyScenario(D.PRESETS[name]);
   }
 
-  function resetObject() {
+  function resetObject(autoFrameKind) {
     app.markExperimentDirty();
     app.resetPlaybackState();
     app.solver.resetSimulationState(app);
+    if (app.resetEnvironmentRipples) app.resetEnvironmentRipples();
     app.capturePlaybackFrame(true);
     app.setObjectVisual();
+    if (autoFrameKind && app.frameCamera) {
+      app.frameCamera(autoFrameKind, false);
+    } else if (app.syncCameraFromConfig) {
+      app.syncCameraFromConfig(false);
+    }
     UI.updateStaticPanels(app);
     UI.updateDynamicPanels(app);
     UI.syncStatus(app);
@@ -479,9 +492,15 @@
   }
 
   function toggleCamFollow() {
-    app.cfg.camera.follow = !app.cfg.camera.follow;
-    UI.setToggle($('tCamFollow'), app.cfg.camera.follow);
-    app.syncCameraInputs();
+    var nextMode = app.cfg.camera.follow ? 'free' : 'orbit';
+    if (app.setCameraMode) {
+      app.setCameraMode(nextMode);
+    } else {
+      app.cfg.camera.follow = !app.cfg.camera.follow;
+      app.cfg.camera.mode = nextMode;
+      UI.setToggle($('tCamFollow'), app.cfg.camera.follow);
+      app.syncCameraInputs();
+    }
   }
 
   function toggleEnv(key) {
@@ -528,20 +547,23 @@
     toast('Exported telemetry CSV.', 'ok');
   }
 
+  var lastFrameKind = 'flight';
+
   function resetCamera(fullReset) {
     if (fullReset) {
+      app.cfg.camera.mode = 'orbit';
       app.cfg.camera.follow = true;
-      app.cfg.camera.yaw = THREE.MathUtils.degToRad(-23);
-      app.cfg.camera.pitch = THREE.MathUtils.degToRad(49);
-      app.cfg.camera.distance = 28;
-      app.cfg.camera.fov = 52;
+      app.cfg.camera.yaw = THREE.MathUtils.degToRad(-32);
+      app.cfg.camera.pitch = THREE.MathUtils.degToRad(22);
+      app.cfg.camera.fov = 50;
       app.cfg.camera.lag = 0.08;
-      app.render.pan.set(0, 2, 0);
+      if (app.setCameraMode) app.setCameraMode('orbit');
+      if (app.syncCameraFromConfig) app.syncCameraFromConfig(false);
+      if (app.frameCamera) app.frameCamera('flight', false);
+    } else {
+      if (app.syncCameraFromConfig) app.syncCameraFromConfig(true);
     }
     app.updateFov();
-    if (displayBody()) {
-      app.render.focus.set(displayBody().pos.x, Math.max(1.2, displayBody().pos.y * 0.55 + app.render.pan.y), displayBody().pos.z);
-    }
     app.syncCameraInputs();
     app.render.dirty = true;
   }
@@ -553,55 +575,130 @@
     cleanupFns.push(function () { target.removeEventListener(eventName, handler, opts); });
   }
 
+  var CAMERA_FLY_KEYS = {
+    KeyW: true, KeyA: true, KeyS: true, KeyD: true,
+    KeyQ: true, KeyE: true, ShiftLeft: true, ShiftRight: true,
+    Equal: true, Minus: true, NumpadAdd: true, NumpadSubtract: true
+  };
+
   function installInput() {
     var canvas = app.render.renderer.domElement;
+    var pointers = new Map();
+    var pinchState = { dist: 0, midX: 0, midY: 0 };
+
+    function setDraggingFlag(active) {
+      if (app.render.camCtrl) app.render.camCtrl.isDragging = !!active;
+    }
+
+    function updatePinchRef() {
+      if (pointers.size < 2) return;
+      var it = pointers.values();
+      var p1 = it.next().value;
+      var p2 = it.next().value;
+      pinchState.dist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+      pinchState.midX = (p1.x + p2.x) * 0.5;
+      pinchState.midY = (p1.y + p2.y) * 0.5;
+    }
 
     function stopDrag(ev) {
-      if (ev && app.render.activePointerId !== null && ev.pointerId !== app.render.activePointerId) return;
-      app.render.dragMode = null;
-      app.render.activePointerId = null;
+      if (ev) pointers.delete(ev.pointerId);
+      else pointers.clear();
+      if (pointers.size === 0) {
+        app.render.dragMode = null;
+        app.render.activePointerId = null;
+        setDraggingFlag(false);
+      } else if (pointers.size === 1) {
+        var remaining = pointers.entries().next().value;
+        app.render.activePointerId = remaining[0];
+        app.render.dragMode = 'orbit';
+        app.render.dragPos.x = remaining[1].x;
+        app.render.dragPos.y = remaining[1].y;
+      }
     }
 
     listen(canvas, 'contextmenu', function (event) { event.preventDefault(); });
 
+    listen(canvas, 'mousedown', function (event) {
+      // Suppress middle-click autoscroll icon on Windows/Linux
+      if (event.button === 1) event.preventDefault();
+    });
+
+    listen(canvas, 'dblclick', function () {
+      lastFrameKind = lastFrameKind === 'inspect' ? 'flight' : 'inspect';
+      if (app.frameCamera) app.frameCamera(lastFrameKind, false);
+    });
+
     listen(canvas, 'pointerdown', function (event) {
-      if (app.render.activePointerId !== null) return;
-      app.render.activePointerId = event.pointerId;
-      app.render.dragMode = (event.shiftKey || event.button === 2) ? 'pan' : 'orbit';
-      app.render.dragPos.x = event.clientX;
-      app.render.dragPos.y = event.clientY;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
       if (canvas.setPointerCapture) {
         try { canvas.setPointerCapture(event.pointerId); } catch (_e) {}
+      }
+      setDraggingFlag(true);
+      if (pointers.size === 1) {
+        app.render.activePointerId = event.pointerId;
+        app.render.dragMode = (event.shiftKey || event.button === 2 || event.button === 1) ? 'pan' : 'orbit';
+        app.render.dragPos.x = event.clientX;
+        app.render.dragPos.y = event.clientY;
+      } else if (pointers.size === 2) {
+        app.render.dragMode = 'pinch';
+        updatePinchRef();
       }
     });
 
     listen(canvas, 'pointermove', function (event) {
+      if (!pointers.has(event.pointerId)) return;
+      pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
+
+      if (pointers.size >= 2) {
+        var it = pointers.values();
+        var p1 = it.next().value;
+        var p2 = it.next().value;
+        var newDist = Math.hypot(p2.x - p1.x, p2.y - p1.y);
+        var newMidX = (p1.x + p2.x) * 0.5;
+        var newMidY = (p1.y + p2.y) * 0.5;
+        if (pinchState.dist > 4 && newDist > 4) {
+          var ratio = pinchState.dist / newDist;
+          if (app.zoomCamera) app.zoomCamera(Math.log(ratio) * 680, 0);
+        }
+        var mdx = newMidX - pinchState.midX;
+        var mdy = newMidY - pinchState.midY;
+        if (Math.abs(mdx) + Math.abs(mdy) > 0.2 && app.panCamera) {
+          app.panCamera(mdx, mdy);
+        }
+        pinchState.dist = newDist;
+        pinchState.midX = newMidX;
+        pinchState.midY = newMidY;
+        app.render.dirty = true;
+        return;
+      }
+
       if (!app.render.dragMode || event.pointerId !== app.render.activePointerId) return;
       var dx = event.clientX - app.render.dragPos.x;
       var dy = event.clientY - app.render.dragPos.y;
       app.render.dragPos.x = event.clientX;
       app.render.dragPos.y = event.clientY;
       if (app.render.dragMode === 'orbit') {
-        app.cfg.camera.yaw -= dx * 0.006;
-        app.cfg.camera.pitch = clamp(app.cfg.camera.pitch - dy * 0.006, THREE.MathUtils.degToRad(8), THREE.MathUtils.degToRad(88));
-      } else {
+        if (app.orbitCamera) app.orbitCamera(dx, dy);
+      } else if (app.render.dragMode === 'pan') {
         app.panCamera(dx, dy);
       }
-      app.syncCameraInputs();
       app.render.dirty = true;
     });
 
     listen(canvas, 'pointerup', stopDrag);
     listen(canvas, 'pointercancel', stopDrag);
     listen(window, 'blur', function () {
+      pointers.clear();
       app.render.dragMode = null;
       app.render.activePointerId = null;
+      setDraggingFlag(false);
       app.render.keysDown.clear();
     });
 
     listen(canvas, 'wheel', function (event) {
-      app.cfg.camera.distance = clamp(app.cfg.camera.distance + event.deltaY * 0.05, 4, 140);
-      app.syncCameraInputs();
+      if (app.zoomCamera) {
+        app.zoomCamera(event.deltaY, event.deltaMode);
+      }
       app.render.dirty = true;
       event.preventDefault();
     }, { passive: false });
@@ -611,6 +708,14 @@
       app.render.mainResizeObserver = new window.ResizeObserver(app.resizeRenderer);
       app.render.mainResizeObserver.observe(app.render.mainEl);
     }
+
+    var MODE_HOTKEYS = {
+      Digit1: 'orbit',
+      Digit2: 'chase',
+      Digit3: 'track',
+      Digit4: 'arc',
+      Digit5: 'free'
+    };
 
     listen(document, 'keydown', function (event) {
       var target = event.target;
@@ -648,8 +753,38 @@
         resetObject();
         return;
       }
-      app.render.keysDown.add(event.code);
-      app.render.dirty = true;
+      if (event.code === 'KeyF') {
+        if (event.repeat) return;
+        event.preventDefault();
+        lastFrameKind = lastFrameKind === 'inspect' ? 'flight' : 'inspect';
+        if (app.frameCamera) app.frameCamera(lastFrameKind, false);
+        return;
+      }
+      if (event.code === 'KeyC') {
+        if (event.repeat) return;
+        event.preventDefault();
+        var modes = (root.WindSimCamera && root.WindSimCamera.MODES) || ['orbit', 'chase', 'track', 'arc', 'free'];
+        var idx = modes.indexOf(app.cfg.camera.mode || 'orbit');
+        var next = modes[(idx + 1) % modes.length];
+        if (app.setCameraMode) app.setCameraMode(next);
+        return;
+      }
+      if (event.code === 'Digit0') {
+        if (event.repeat) return;
+        event.preventDefault();
+        resetCamera(true);
+        return;
+      }
+      if (MODE_HOTKEYS[event.code]) {
+        if (event.repeat) return;
+        event.preventDefault();
+        if (app.setCameraMode) app.setCameraMode(MODE_HOTKEYS[event.code]);
+        return;
+      }
+      if (CAMERA_FLY_KEYS[event.code]) {
+        app.render.keysDown.add(event.code);
+        app.render.dirty = true;
+      }
     });
 
     listen(document, 'keyup', function (event) {
@@ -683,8 +818,9 @@
 
     var isSimRunning = !app.state.paused && dt > 0;
     var isPlaybackPlaying = app.state.playback.active && app.state.playback.playing;
+    var isSettling = !!(app.isCameraSettling && app.isCameraSettling());
 
-    if (!isSimRunning && !isPlaybackPlaying && !app.render.dirty) {
+    if (!isSimRunning && !isPlaybackPlaying && !isSettling && !app.render.dirty) {
       return;
     }
 
@@ -696,8 +832,9 @@
       app.updatePlayback(dt);
     }
 
-    app.refreshScene();
-    app.positionCamera();
+    // Order guaranteed: commit THIS frame's camera matrix BEFORE projecting ruler/force/halo HUD labels!
+    app.positionCamera(dt);
+    app.refreshScene(dt);
     app.updateLighting();
     app.refreshForceLabels();
     UI.updateDynamicPanels(app);
@@ -707,7 +844,8 @@
     UI.syncValidationUi(app, displayTime());
     UI.syncStatus(app);
     app.render.renderer.render(app.render.scene, app.render.camera);
-    app.render.dirty = false;
+    // Keep rendering smoothly while paused until camera springs finish settling!
+    app.render.dirty = !!(app.isCameraSettling && app.isCameraSettling());
   }
 
   function dispose() {
