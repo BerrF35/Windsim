@@ -364,6 +364,7 @@ class WindSimCFDV3 {
     this._solverEpoch = 0;
     this._lastMeshRebuildMs = 0;
     this._pausedByVisibility = false;
+    this._liveResolveTimer = null;
   }
 
   log(msg, level = 'info') {
@@ -480,6 +481,7 @@ class WindSimCFDV3 {
         this.specimenMesh.position.set(0, 0, 0);
         this._syncUIFromState();
         this._rebuildTransformedGeometry();
+        this._invalidateActiveSolver('Remeshing attitude…', 250);
       }
     });
     this.scene.add(this.transformControls.getHelper ? this.transformControls.getHelper() : this.transformControls);
@@ -683,6 +685,9 @@ class WindSimCFDV3 {
   }
 
   async applyPreset(key, autoRun = false) {
+    // Immediately kill any active solver from the previous geometry so ZERO ghost flow can ever appear!
+    this._invalidateActiveSolver('Preset Ready', -1);
+
     const p = PRESET_CASES[key] || PRESET_CASES.ahmed_25;
     this.state.presetKey = key;
     this.state.meshType = p.meshType;
@@ -721,6 +726,10 @@ class WindSimCFDV3 {
   }
 
   async prepareSolverOnly() {
+    if (this._liveResolveTimer) {
+      clearTimeout(this._liveResolveTimer);
+      this._liveResolveTimer = null;
+    }
     const epoch = ++this._solverEpoch;
     this.state.running = false;
     this.state.stepping = false;
@@ -1536,6 +1545,36 @@ class WindSimCFDV3 {
     this._updateLegend();
   }
 
+  /**
+   * Immediately halts any in-flight solver from an outdated CAD/condition state so stale
+   * flow fields can NEVER render on top of a newly selected or rotated model, and schedules
+   * an automatic debounced BVH remesh + WebGPU solve when Live Mode is active.
+   */
+  _invalidateActiveSolver(statusMsg = 'Remeshing…', autoResolveDelayMs = 260) {
+    if (this._liveResolveTimer) {
+      clearTimeout(this._liveResolveTimer);
+      this._liveResolveTimer = null;
+    }
+    const shouldAutoResolve = (this.state.running || this.state.continuousMode) && !this.state.sweepActive;
+    this._solverEpoch++;
+    this.state.running = false;
+    this.state.stepping = false;
+    this._pausedByVisibility = false;
+    this.solverInfo = null;
+    this._clearStaleFlowViz();
+    this._syncPauseBtn();
+
+    if (autoResolveDelayMs >= 0 && shouldAutoResolve) {
+      this.setStatus(statusMsg, 'busy');
+      this._liveResolveTimer = setTimeout(() => {
+        this._liveResolveTimer = null;
+        this.prepareAndRun();
+      }, autoResolveDelayMs);
+    } else {
+      this.setStatus(statusMsg, 'ready');
+    }
+  }
+
   togglePause() {
     if (!this.solverInfo) {
       this.prepareAndRun();
@@ -1629,55 +1668,74 @@ class WindSimCFDV3 {
 
     // Presets & Built-in parametric geometry buttons
     $('s-preset')?.addEventListener('change', (e) => {
-      this._clearStaleFlowViz();
       this.applyPreset(e.target.value, false);
-      this.setStatus('Preset Ready', 'ready');
-      this._syncPauseBtn();
+      // Automatically remesh & solve the newly chosen preset (120ms debounce allows immediate AMR/slider tweaks to batch cleanly!)
+      this._invalidateActiveSolver('Meshing Preset…', 120);
     });
+    const MESH_TO_PRESET = {
+      drivaer: 'drivaer_fastback',
+      f1: 'f1_car',
+      jet: 'jet_wing',
+      ahmed: 'ahmed_25',
+      airfoil: 'naca_0012',
+      sphere: 'sphere_achenbach',
+      cylinder: 'cylinder_williamson',
+      cube: 'cube_bluff'
+    };
     document.querySelectorAll('.cfd-mesh-item').forEach((btn) => {
       btn.addEventListener('click', () => {
-        this.state.running = false;
-        this.state.meshType = btn.dataset.mesh;
-        this.state.groundMounted = this.state.meshType === 'ahmed' || this.state.meshType === 'drivaer' || this.state.meshType === 'f1';
-        this.state.movingGround = this.state.groundMounted;
-        this._clearStaleFlowViz();
-        this._syncUIFromState();
-        this._rebuildTransformedGeometry();
-        this._frameCamera('iso');
-        this.setStatus('CAD Ready — Click Solve', 'ready');
-        this._syncPauseBtn();
+        const meshKey = btn.dataset.mesh;
+        const mappedPreset = MESH_TO_PRESET[meshKey];
+        if (mappedPreset && PRESET_CASES[mappedPreset]) {
+          this.applyPreset(mappedPreset, false);
+          this._invalidateActiveSolver('Meshing CAD…', 160);
+        } else {
+          this.state.meshType = meshKey;
+          this.state.groundMounted = meshKey === 'ahmed' || meshKey === 'drivaer' || meshKey === 'f1';
+          this.state.movingGround = this.state.groundMounted;
+          this._syncUIFromState();
+          this._rebuildTransformedGeometry();
+          this._frameCamera('iso');
+          this._invalidateActiveSolver('Meshing CAD…', 160);
+        }
       });
     });
 
-    // Parametric controls
+    // Parametric controls (immediately cancel old solver and auto-remesh after drag settles!)
     $('s-naca-code')?.addEventListener('change', (e) => {
       this.state.nacaCode = e.target.value.trim() || '0012';
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing NACA…', 180);
     });
     $('s-ahmed-slant')?.addEventListener('input', (e) => {
       this.state.ahmedSlantDeg = parseFloat(e.target.value);
       if ($('v-ahmed-slant')) $('v-ahmed-slant').textContent = `${this.state.ahmedSlantDeg}°`;
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing slant…', 280);
     });
     $('s-aoa')?.addEventListener('input', (e) => {
       this.state.aoaDeg = parseFloat(e.target.value);
       if ($('v-aoa')) $('v-aoa').textContent = `${this.state.aoaDeg}°`;
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing AoA…', 280);
     });
     $('s-yaw')?.addEventListener('input', (e) => {
       this.state.yawDeg = parseFloat(e.target.value);
       if ($('v-yaw')) $('v-yaw').textContent = `${this.state.yawDeg}°`;
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing yaw…', 280);
     });
     $('s-ride-height')?.addEventListener('input', (e) => {
       this.state.rideHeightM = parseFloat(e.target.value);
       if ($('v-ride-height')) $('v-ride-height').textContent = `${(this.state.rideHeightM * 1000).toFixed(0)} mm`;
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing clearance…', 280);
     });
 
     // CAD File Import (STEP / IGES / BREP / STL / GLB / OBJ / PLY)
     const handleCadFile = async (file) => {
       if (!file) return;
+      this._invalidateActiveSolver('Importing CAD…', -1);
       this.setStatus('Importing CAD', 'busy');
       try {
         const loaded = await loadCADFile(file);
@@ -1686,12 +1744,12 @@ class WindSimCFDV3 {
         this.state.cadUnit = loaded.guessedUnit;
         this.state.fitToTunnel = true;
         if ($('s-cad-unit')) $('s-cad-unit').value = loaded.guessedUnit;
-        this._clearStaleFlowViz();
         this._syncUIFromState();
         this._rebuildTransformedGeometry();
+        this._frameCamera('iso');
         this.log(`Imported ${file.name} (${loaded.triangleCount.toLocaleString()} tris, auto unit: ${loaded.guessedUnit})`, 'ok');
         toast(`Loaded ${file.name} (${loaded.triangleCount.toLocaleString()} triangles)`, 'ok');
-        this.setStatus('CAD Ready', 'ready');
+        this._invalidateActiveSolver('Meshing Imported CAD…', 150);
       } catch (err) {
         this.setStatus('Import Failed', 'error');
         this.log(`CAD import error: ${err.message || err}`, 'err');
@@ -1727,26 +1785,45 @@ class WindSimCFDV3 {
       this.state.cadUnit = e.target.value;
       this.state.fitToTunnel = false;
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Remeshing CAD units…', 200);
     });
 
-    // Flow, Solver & Studio Controls
+    // Flow, Solver & Studio Controls (auto-update live solver cleanly so telemetry ALWAYS matches UI!)
     $('s-phys-speed')?.addEventListener('input', (e) => {
       this.state.uPhysical = parseFloat(e.target.value);
       if ($('v-phys-speed')) $('v-phys-speed').textContent = `${this.state.uPhysical.toFixed(1)} m/s`;
+      this._invalidateActiveSolver('Updating airspeed…', 300);
     });
-    $('s-fluid')?.addEventListener('change', (e) => { this.state.fluidKey = e.target.value; });
+    $('s-fluid')?.addEventListener('change', (e) => {
+      this.state.fluidKey = e.target.value;
+      this._invalidateActiveSolver('Updating fluid…', 180);
+    });
     $('s-inlet-dir')?.addEventListener('change', (e) => {
       this.state.inletDir = e.target.value;
       this._rebuildTransformedGeometry();
+      this._invalidateActiveSolver('Updating flow axis…', 180);
     });
     $('c-moving-ground')?.addEventListener('change', (e) => {
       this.state.movingGround = e.target.checked;
       this.stage.rebuild(this.state.domain, this.state.inletDir, this.state.movingGround, !this.state.groundMounted);
+      this._invalidateActiveSolver('Updating floor BC…', 180);
     });
-    $('c-abl-profile')?.addEventListener('change', (e) => { this.state.ablProfile = e.target.checked; });
-    $('s-grid')?.addEventListener('change', (e) => { this.state.gridTier = parseInt(e.target.value, 10); });
-    $('s-solver-mode')?.addEventListener('change', (e) => { this.state.turbulenceModel = e.target.value; });
-    $('c-amr-enable')?.addEventListener('change', (e) => { this.state.amrEnabled = e.target.checked; });
+    $('c-abl-profile')?.addEventListener('change', (e) => {
+      this.state.ablProfile = e.target.checked;
+      this._invalidateActiveSolver('Updating ABL inflow…', 180);
+    });
+    $('s-grid')?.addEventListener('change', (e) => {
+      this.state.gridTier = parseInt(e.target.value, 10);
+      this._invalidateActiveSolver('Remeshing grid…', 180);
+    });
+    $('s-solver-mode')?.addEventListener('change', (e) => {
+      this.state.turbulenceModel = e.target.value;
+      this._invalidateActiveSolver('Updating turbulence…', 180);
+    });
+    $('c-amr-enable')?.addEventListener('change', (e) => {
+      this.state.amrEnabled = e.target.checked;
+      this._invalidateActiveSolver('Updating 2:1 AMR…', 220);
+    });
     $('c-continuous-mode')?.addEventListener('change', (e) => {
       this.state.continuousMode = e.target.checked;
       if ($('s-target-iter')) $('s-target-iter').disabled = !!this.state.continuousMode;
