@@ -495,6 +495,7 @@ class WindSimCFDV3 {
     this._gizmoCtx = null;
     this._disposed = false;
     this._solverEpoch = 0;
+    this._presetEpoch = 0;
     this._lastMeshRebuildMs = 0;
     this._pausedByVisibility = false;
     this._liveResolveTimer = null;
@@ -853,6 +854,7 @@ class WindSimCFDV3 {
 
   async applyPreset(key, autoRun = false) {
     // Immediately kill any active solver from the previous geometry so ZERO ghost flow can ever appear!
+    const presetEpoch = ++this._presetEpoch;
     this._invalidateActiveSolver('Preset Ready', -1);
 
     const p = PRESET_CASES[key] || PRESET_CASES.ahmed_25;
@@ -902,6 +904,8 @@ class WindSimCFDV3 {
         this.log(`Failed to load model ${this.state.meshType}: ${err.message || err}`, 'err');
         toast(`Model load error: ${err.message || err}`, 'err');
       }
+      // Abort cleanly if the user switched presets again while this GLB was downloading
+      if (presetEpoch !== this._presetEpoch) return;
     }
     this._syncUIFromState();
     this._rebuildTransformedGeometry();
